@@ -1,6 +1,7 @@
-import { db } from "@/lib/db";
+import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
 import { AccountsService } from "./accounts.service";
+import { AccountsStore } from "@/lib/accounts-store";
 
 export class AccountsReportsService {
   /**
@@ -11,26 +12,46 @@ export class AccountsReportsService {
     const start = startDate ? new Date(startDate) : new Date(new Date().getFullYear(), 0, 1);
     const end = endDate ? new Date(endDate) : new Date();
 
-    const [invoices, expenses, accounts] = await Promise.all([
-      db.invoice.findMany({
-        where: {
-          organizationId: orgId,
-          invoiceType: { not: "VENDOR_PURCHASE" },
-          status: { not: "CANCELLED" },
-          invoiceDate: { gte: start, lte: end },
-        },
-      }),
-      db.expense.findMany({
-        where: {
-          organizationId: orgId,
-          status: { not: "REJECTED" },
-          date: { gte: start, lte: end },
-        },
-      }),
-      db.account.findMany({
-        where: { organizationId: orgId, type: { in: ["INCOME", "EXPENSE"] } },
-      }),
-    ]);
+    let invoices: any[] = [];
+    let expenses: any[] = [];
+    let accounts: any[] = [];
+
+    if (isDbCircuitOpen()) {
+      invoices = AccountsStore.getInvoices(orgId);
+      expenses = AccountsStore.getExpenses(orgId);
+      accounts = AccountsStore.getAccounts(orgId).filter((a) => a.type === "INCOME" || a.type === "EXPENSE");
+    } else {
+      try {
+        const results = await Promise.all([
+          db.invoice.findMany({
+            where: {
+              organizationId: orgId,
+              invoiceType: { not: "VENDOR_PURCHASE" },
+              status: { not: "CANCELLED" },
+              invoiceDate: { gte: start, lte: end },
+            },
+          }),
+          db.expense.findMany({
+            where: {
+              organizationId: orgId,
+              status: { not: "REJECTED" },
+              date: { gte: start, lte: end },
+            },
+          }),
+          db.account.findMany({
+            where: { organizationId: orgId, type: { in: ["INCOME", "EXPENSE"] } },
+          }),
+        ]);
+        invoices = results[0];
+        expenses = results[1];
+        accounts = results[2];
+      } catch (err) {
+        recordDbFailure(err);
+        invoices = AccountsStore.getInvoices(orgId);
+        expenses = AccountsStore.getExpenses(orgId);
+        accounts = AccountsStore.getAccounts(orgId).filter((a) => a.type === "INCOME" || a.type === "EXPENSE");
+      }
+    }
 
     // Operating Revenue
     const operatingRevenue = invoices.reduce((sum, inv) => sum + (inv.total - inv.taxAmount), 0);
@@ -85,14 +106,31 @@ export class AccountsReportsService {
    */
   static async getBalanceSheet(user: AuthenticatedUser, asOfDate?: string) {
     const orgId = AccountsService.getOrgId(user);
-    const accounts = await db.account.findMany({
-      where: { organizationId: orgId, isActive: true },
-      orderBy: { code: "asc" },
-    });
+    let accounts: any[] = [];
+    let bankAccounts: any[] = [];
 
-    const bankAccounts = await db.bankAccount.findMany({
-      where: { organizationId: orgId },
-    });
+    if (isDbCircuitOpen()) {
+      accounts = AccountsStore.getAccounts(orgId);
+      bankAccounts = AccountsStore.getBankAccounts(orgId);
+    } else {
+      try {
+        const results = await Promise.all([
+          db.account.findMany({
+            where: { organizationId: orgId, isActive: true },
+            orderBy: { code: "asc" },
+          }),
+          db.bankAccount.findMany({
+            where: { organizationId: orgId },
+          }),
+        ]);
+        accounts = results[0];
+        bankAccounts = results[1];
+      } catch (err) {
+        recordDbFailure(err);
+        accounts = AccountsStore.getAccounts(orgId);
+        bankAccounts = AccountsStore.getBankAccounts(orgId);
+      }
+    }
 
     const currentAssetsList = accounts.filter(
       (a) => a.type === "ASSET" && (a.subcategory === "CURRENT_ASSET" || a.subcategory === "BANK")
@@ -101,7 +139,7 @@ export class AccountsReportsService {
     const currentLiabilitiesList = accounts.filter((a) => a.type === "LIABILITY");
     const equityList = accounts.filter((a) => a.type === "EQUITY");
 
-    const bankTotal = bankAccounts.reduce((sum, b) => sum + b.currentBalance, 0);
+    const bankTotal = bankAccounts.reduce((sum, b) => sum + (b.currentBalance || 0), 0);
 
     const totalCurrentAssets = currentAssetsList.reduce((sum, a) => sum + a.balance, 0) + bankTotal;
     const totalFixedAssets = fixedAssetsList.reduce((sum, a) => sum + a.balance, 0);
@@ -155,15 +193,26 @@ export class AccountsReportsService {
    */
   static async getTrialBalance(user: AuthenticatedUser) {
     const orgId = AccountsService.getOrgId(user);
-    const accounts = await db.account.findMany({
-      where: { organizationId: orgId, isActive: true },
-      include: {
-        journalLines: {
-          select: { type: true, amount: true },
-        },
-      },
-      orderBy: { code: "asc" },
-    });
+    let accounts: any[] = [];
+
+    if (isDbCircuitOpen()) {
+      accounts = AccountsStore.getAccounts(orgId);
+    } else {
+      try {
+        accounts = await db.account.findMany({
+          where: { organizationId: orgId, isActive: true },
+          include: {
+            journalLines: {
+              select: { type: true, amount: true },
+            },
+          },
+          orderBy: { code: "asc" },
+        });
+      } catch (err) {
+        recordDbFailure(err);
+        accounts = AccountsStore.getAccounts(orgId);
+      }
+    }
 
     let grandTotalDebit = 0;
     let grandTotalCredit = 0;
@@ -172,9 +221,11 @@ export class AccountsReportsService {
       let debitSum = 0;
       let creditSum = 0;
 
-      for (const line of acc.journalLines) {
-        if (line.type === "DEBIT") debitSum += line.amount;
-        else creditSum += line.amount;
+      if (Array.isArray(acc.journalLines)) {
+        for (const line of acc.journalLines) {
+          if (line.type === "DEBIT") debitSum += line.amount;
+          else creditSum += line.amount;
+        }
       }
 
       // Add base/opening account balance into appropriate column
@@ -225,18 +276,37 @@ export class AccountsReportsService {
    */
   static async getCashFlow(user: AuthenticatedUser) {
     const orgId = AccountsService.getOrgId(user);
+    let paymentsReceived: any[] = [];
+    let paymentsMade: any[] = [];
+    let expenses: any[] = [];
 
-    const [paymentsReceived, paymentsMade, expenses] = await Promise.all([
-      db.payment.findMany({
-        where: { organizationId: orgId, status: "COMPLETED", clientId: { not: null } },
-      }),
-      db.payment.findMany({
-        where: { organizationId: orgId, status: "COMPLETED", vendorId: { not: null } },
-      }),
-      db.expense.findMany({
-        where: { organizationId: orgId, status: "APPROVED" },
-      }),
-    ]);
+    if (isDbCircuitOpen()) {
+      paymentsReceived = AccountsStore.getPayments(orgId, "RECEIVED");
+      paymentsMade = AccountsStore.getPayments(orgId, "MADE");
+      expenses = AccountsStore.getExpenses(orgId);
+    } else {
+      try {
+        const results = await Promise.all([
+          db.payment.findMany({
+            where: { organizationId: orgId, status: "COMPLETED", clientId: { not: null } },
+          }),
+          db.payment.findMany({
+            where: { organizationId: orgId, status: "COMPLETED", vendorId: { not: null } },
+          }),
+          db.expense.findMany({
+            where: { organizationId: orgId, status: "APPROVED" },
+          }),
+        ]);
+        paymentsReceived = results[0];
+        paymentsMade = results[1];
+        expenses = results[2];
+      } catch (err) {
+        recordDbFailure(err);
+        paymentsReceived = AccountsStore.getPayments(orgId, "RECEIVED");
+        paymentsMade = AccountsStore.getPayments(orgId, "MADE");
+        expenses = AccountsStore.getExpenses(orgId);
+      }
+    }
 
     const cashFromCustomers = paymentsReceived.reduce((sum, p) => sum + p.amount, 0);
     const cashPaidToVendors = paymentsMade.reduce((sum, p) => sum + p.amount, 0);
@@ -270,18 +340,37 @@ export class AccountsReportsService {
    */
   static async getTaxReport(user: AuthenticatedUser) {
     const orgId = AccountsService.getOrgId(user);
+    let salesInvoices: any[] = [];
+    let vendorBills: any[] = [];
+    let taxRates: any[] = [];
 
-    const [salesInvoices, vendorBills, taxRates] = await Promise.all([
-      db.invoice.findMany({
-        where: { organizationId: orgId, invoiceType: { not: "VENDOR_PURCHASE" }, status: { not: "CANCELLED" } },
-        include: { client: { select: { name: true, taxId: true } } },
-      }),
-      db.invoice.findMany({
-        where: { organizationId: orgId, invoiceType: "VENDOR_PURCHASE", status: { not: "CANCELLED" } },
-        include: { vendor: { select: { displayName: true, taxId: true } } },
-      }),
-      db.taxRate.findMany({ where: { organizationId: orgId } }),
-    ]);
+    if (isDbCircuitOpen()) {
+      salesInvoices = AccountsStore.getInvoices(orgId);
+      vendorBills = AccountsStore.getBills(orgId);
+      taxRates = AccountsStore.getTaxSummary(orgId).rates;
+    } else {
+      try {
+        const results = await Promise.all([
+          db.invoice.findMany({
+            where: { organizationId: orgId, invoiceType: { not: "VENDOR_PURCHASE" }, status: { not: "CANCELLED" } },
+            include: { client: { select: { name: true, taxId: true } } },
+          }),
+          db.invoice.findMany({
+            where: { organizationId: orgId, invoiceType: "VENDOR_PURCHASE", status: { not: "CANCELLED" } },
+            include: { vendor: { select: { displayName: true, taxId: true } } },
+          }),
+          db.taxRate.findMany({ where: { organizationId: orgId } }),
+        ]);
+        salesInvoices = results[0];
+        vendorBills = results[1];
+        taxRates = results[2];
+      } catch (err) {
+        recordDbFailure(err);
+        salesInvoices = AccountsStore.getInvoices(orgId);
+        vendorBills = AccountsStore.getBills(orgId);
+        taxRates = AccountsStore.getTaxSummary(orgId).rates;
+      }
+    }
 
     let outwardTaxable = 0;
     let outwardCgst = 0;

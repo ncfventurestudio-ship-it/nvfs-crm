@@ -58,6 +58,7 @@ export function AccountsSidebar() {
     Banking: false,
     Inventory: true,
     Sales: false,
+    Expenses: false,
     Purchases: false,
   });
 
@@ -119,15 +120,16 @@ export function AccountsSidebar() {
           icon: BookOpenCheck,
           subItems: [
             { title: "Manual Journals", href: "/app/accounts/accounting/journals" },
-            { title: "Recurring Journals", href: "/app/accounts/accounting/journals" },
-            { title: "Bulk Update", href: "/app/accounts/accounting/general-ledger" },
-            { title: "Currency Adjustments", href: "/app/accounts/settings/currency" },
+            { title: "Recurring Journals", href: "/app/accounts/accounting/journals?tab=recurring" },
             { title: "Chart of Accounts", href: "/app/accounts/accounting/chart-of-accounts" },
-            { title: "Budgets", href: "/app/accounts/reports/profit-loss" },
-            { title: "Transaction Locking", href: "/app/accounts/settings/preferences" },
-            { title: "Fixed Assets", href: "/app/accounts/accounting/general-ledger" },
+            { title: "Opening Balances", href: "/app/accounts/accounting/opening-balances" },
             { title: "General Ledger", href: "/app/accounts/accounting/general-ledger" },
             { title: "Trial Balance", href: "/app/accounts/accounting/trial-balance" },
+            { title: "Fixed Assets", href: "/app/accounts/accounting/general-ledger?filter=fixed-assets" },
+            { title: "Bulk Update", href: "/app/accounts/accounting/general-ledger?mode=bulk-update" },
+            { title: "Budgets", href: "/app/accounts/reports/profit-loss?view=budgets" },
+            { title: "Currency Adjustments", href: "/app/accounts/settings/currency" },
+            { title: "Transaction Locking", href: "/app/accounts/settings/preferences?section=locking" },
           ],
         },
         {
@@ -141,6 +143,16 @@ export function AccountsSidebar() {
             { title: "Recurring Invoices", href: "/app/accounts/sales/recurring-invoices" },
             { title: "Payments Received", href: "/app/accounts/sales/payments-received" },
             { title: "Credit Notes", href: "/app/accounts/sales/credit-notes" },
+          ],
+        },
+        {
+          title: "Expenses",
+          icon: Receipt,
+          subItems: [
+            { title: "All Expenses", href: "/app/accounts/expenses" },
+            { title: "Expense Categories", href: "/app/accounts/expenses/categories" },
+            { title: "Employee Expenses", href: "/app/accounts/expenses/employee-expenses" },
+            { title: "Reimbursements", href: "/app/accounts/expenses/reimbursements" },
           ],
         },
         {
@@ -355,11 +367,11 @@ export function AccountsSidebar() {
                           </span>
                         </div>
                         <div className="space-y-0.5 max-h-72 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
-                          {sec.subItems?.map((sub) => {
-                            const isSubActive = pathname === sub.href;
+                          {sec.subItems?.map((sub, subIdx) => {
+                            const isSubActive = pathname === sub.href || pathname === sub.href.split("?")[0];
                             return (
                               <Link
-                                key={sub.href}
+                                key={`flyout-${sec.title}-${sub.title}-${subIdx}`}
                                 href={sub.href}
                                 className={cn(
                                   "block px-2.5 py-1.5 text-xs rounded-md transition-colors truncate",
@@ -434,11 +446,11 @@ export function AccountsSidebar() {
 
                   {isOpen && sec.subItems && (
                     <div className="pl-6 pr-1 py-0.5 space-y-0.5 border-l border-slate-200 dark:border-slate-800 ml-4">
-                      {sec.subItems.map((sub) => {
-                        const isSubActive = pathname === sub.href;
+                      {sec.subItems.map((sub, subIdx) => {
+                        const isSubActive = pathname === sub.href || pathname === sub.href.split("?")[0];
                         return (
                           <Link
-                            key={sub.href}
+                            key={`accordion-${sec.title}-${sub.title}-${subIdx}`}
                             href={sub.href}
                             className={cn(
                               "block rounded px-2 py-1 text-[11px] transition-colors truncate",

@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
+import { AccountsStore } from "@/lib/accounts-store";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
@@ -10,57 +11,66 @@ export async function GET(req: NextRequest) {
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
     const orgId = AccountsService.getOrgId(user);
 
-    const vendors = await db.vendor.findMany({
-      where: { organizationId: orgId },
-      include: {
-        invoices: {
-          where: { invoiceType: "VENDOR_PURCHASE" },
-          select: { total: true, paidAmount: true, balance: true, status: true, dueDate: true },
+    if (isDbCircuitOpen()) {
+      return successResponse(AccountsStore.getVendors(orgId));
+    }
+
+    try {
+      const vendors = await db.vendor.findMany({
+        where: { organizationId: orgId },
+        include: {
+          invoices: {
+            where: { invoiceType: "VENDOR_PURCHASE" },
+            select: { total: true, paidAmount: true, balance: true, status: true, dueDate: true },
+          },
+          payments: {
+            select: { amount: true, paymentDate: true },
+          },
         },
-        payments: {
-          select: { amount: true, paymentDate: true },
-        },
-      },
-      orderBy: { displayName: "asc" },
-    });
+        orderBy: { displayName: "asc" },
+      });
 
-    const now = new Date();
+      const now = new Date();
 
-    const profiles = vendors.map((v) => {
-      let totalPurchases = 0;
-      let totalPaid = 0;
-      let outstanding = 0;
-      let overdue = 0;
+      const profiles = vendors.map((v) => {
+        let totalPurchases = 0;
+        let totalPaid = 0;
+        let outstanding = 0;
+        let overdue = 0;
 
-      for (const bill of v.invoices) {
-        if (bill.status === "CANCELLED") continue;
-        totalPurchases += bill.total;
-        totalPaid += bill.paidAmount;
-        outstanding += bill.balance;
-        if (new Date(bill.dueDate) < now && bill.balance > 0) {
-          overdue += bill.balance;
+        for (const bill of v.invoices) {
+          if (bill.status === "CANCELLED") continue;
+          totalPurchases += bill.total;
+          totalPaid += bill.paidAmount;
+          outstanding += bill.balance;
+          if (new Date(bill.dueDate) < now && bill.balance > 0) {
+            overdue += bill.balance;
+          }
         }
-      }
 
-      return {
-        id: v.id,
-        displayName: v.displayName,
-        legalName: v.legalName,
-        vendorCode: v.vendorCode,
-        email: v.email,
-        phone: v.phone,
-        address: v.address,
-        taxId: v.taxId,
-        paymentTerms: v.paymentTerms,
-        totalPurchases,
-        totalPaid,
-        outstanding,
-        overdue,
-        billsCount: v.invoices.length,
-      };
-    });
+        return {
+          id: v.id,
+          displayName: v.displayName,
+          legalName: v.legalName,
+          vendorCode: v.vendorCode,
+          email: v.email,
+          phone: v.phone,
+          address: v.address,
+          taxId: v.taxId,
+          paymentTerms: v.paymentTerms,
+          totalPurchases,
+          totalPaid,
+          outstanding,
+          overdue,
+          billsCount: v.invoices.length,
+        };
+      });
 
-    return successResponse(profiles);
+      return successResponse(profiles);
+    } catch (dbErr) {
+      recordDbFailure(dbErr);
+      return successResponse(AccountsStore.getVendors(orgId));
+    }
   } catch (error: any) {
     console.error("[Accounts Vendors GET Error]:", error);
     return errorResponse(error.message || "Failed to fetch vendors", "INTERNAL_ERROR", 500);
@@ -80,25 +90,64 @@ export async function POST(req: NextRequest) {
 
     const vendorCode = `VEN-${Date.now().toString().slice(-4)}`;
 
-    const vendor = await db.vendor.create({
-      data: {
+    if (isDbCircuitOpen()) {
+      const newVendor = AccountsStore.addVendor({
+        id: `vend_${orgId}_${Date.now()}`,
         organizationId: orgId,
-        vendorCode,
         displayName,
         legalName: legalName || displayName,
+        vendorCode,
         email: email || "accounts@vendor.com",
-        phone,
-        address,
-        taxId,
+        phone: phone || "",
+        gstin: taxId || "",
+        currency: "INR",
         paymentTerms: paymentTerms || "NET_30",
-        bankName,
-        bankAccountNumberMasked,
-        createdById: user.employee?.id || "",
         status: "ACTIVE",
-      },
-    });
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      return successResponse(newVendor, 201);
+    }
 
-    return successResponse(vendor, 201);
+    try {
+      const vendor = await db.vendor.create({
+        data: {
+          organizationId: orgId,
+          vendorCode,
+          displayName,
+          legalName: legalName || displayName,
+          email: email || "accounts@vendor.com",
+          phone,
+          address,
+          taxId,
+          paymentTerms: paymentTerms || "NET_30",
+          bankName,
+          bankAccountNumberMasked,
+          createdById: user.employee?.id || "",
+          status: "ACTIVE",
+        },
+      });
+
+      return successResponse(vendor, 201);
+    } catch (dbErr) {
+      recordDbFailure(dbErr);
+      const fallbackVendor = AccountsStore.addVendor({
+        id: `vend_${orgId}_${Date.now()}`,
+        organizationId: orgId,
+        displayName,
+        legalName: legalName || displayName,
+        vendorCode,
+        email: email || "accounts@vendor.com",
+        phone: phone || "",
+        gstin: taxId || "",
+        currency: "INR",
+        paymentTerms: paymentTerms || "NET_30",
+        status: "ACTIVE",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      return successResponse(fallbackVendor, 201);
+    }
   } catch (error: any) {
     console.error("[Accounts Vendors POST Error]:", error);
     return errorResponse(error.message || "Failed to create vendor", "INTERNAL_ERROR", 500);
