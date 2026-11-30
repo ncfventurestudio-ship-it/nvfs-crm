@@ -149,7 +149,7 @@
         "code": "EMPLOYEE",
         "name": "Staff Employee"
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "organization": {
@@ -173,7 +173,7 @@
     "activeOpsCount": 0,
     "createdAt": "2026-10-17T12:07:04.487Z",
     "updatedAt": "2026-10-17T12:07:04.487Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -264,7 +264,7 @@
         "name": "Senior Frontend Engineer",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -275,7 +275,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-02-15T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -315,7 +315,7 @@
         "name": "Systems Engineer",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -326,7 +326,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-01-10T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -366,7 +366,7 @@
         "name": "Operations Specialist",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -377,7 +377,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-04-01T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -585,7 +585,7 @@
         "name": "Outreach Program Coordinator",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -596,7 +596,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-02-01T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -636,7 +636,7 @@
         "name": "Social Welfare Supervisor",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -647,7 +647,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-01-01T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
@@ -687,7 +687,7 @@
         "name": "Logistics Officer",
         "level": 10
       },
-      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
       "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
@@ -698,7 +698,7 @@
     "activeOpsCount": 0,
     "createdAt": "2024-03-15T00:00:00.000Z",
     "updatedAt": "2026-10-17T00:00:00.000Z",
-    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "passwordHash": "$2b$10$Jrz3RO12HYL.Y4lmx0EW5OKPPpqEpuNpEDf8fQqkavVAnXzxPHgrC",
     "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
