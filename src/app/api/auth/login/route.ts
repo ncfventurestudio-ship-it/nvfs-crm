@@ -4,7 +4,8 @@ import { AuthService } from "@/services/auth.service";
 import { AuditService } from "@/services/audit.service";
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { loginSchema } from "@/validations/auth.schema";
-import { createSessionToken, SESSION_COOKIE_NAME, invalidateUserSessionCache } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, invalidateUserSessionCache, SessionManager } from "@/lib/auth";
+import { RateLimiter } from "@/lib/rate-limiter";
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,9 +21,51 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, password } = parseResult.data;
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+
+    // Rate Limiting & Account Protection (P0 requirement 1.5)
+    const rateCheck = RateLimiter.checkLoginRateLimit(ip, email);
+    if (rateCheck.limited) {
+      await AuditService.logMutation({
+        actorId: "system",
+        action: "AUTH_RATE_LIMIT_EXCEEDED",
+        entity: "User",
+        entityId: email,
+        metadata: { ip, retryAfter: rateCheck.retryAfterSeconds },
+        ipAddress: ip,
+        userAgent: req.headers.get("user-agent") || "Browser",
+      }).catch(() => {});
+
+      return new NextResponse(
+        JSON.stringify({
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            message: `Too many failed login attempts. Please try again in ${rateCheck.retryAfterSeconds} seconds.`,
+          },
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": String(rateCheck.retryAfterSeconds || 60),
+          },
+        }
+      );
+    }
 
     const user = await AuthService.verifyCredentials(email, password);
     if (!user) {
+      RateLimiter.recordFailedLogin(ip, email);
+      await AuditService.logMutation({
+        actorId: "system",
+        action: "AUTH_LOGIN_FAILED",
+        entity: "User",
+        entityId: email,
+        metadata: { ip, reason: "invalid_credentials" },
+        ipAddress: ip,
+        userAgent: req.headers.get("user-agent") || "Browser",
+      }).catch(() => {});
+
       return errorResponse(
         "Invalid corporate email or password",
         "INVALID_CREDENTIALS",
@@ -30,41 +73,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    RateLimiter.recordSuccessfulLogin(email);
+
     // Explicitly set active company context cookie to guarantee immediate tenant isolation
     const companyId = user.activeCompany?.id || user.employee?.organizationId;
 
-    // Generate secure session token
-    const token = createSessionToken({
-      id: user.id,
-      email: user.email,
-      roleCode: user.roleCode,
+    // Generate server-managed opaque session token (P0 requirement 1.3)
+    const token = await SessionManager.createSession({
+      userId: user.id,
       activeCompanyId: companyId,
+      ipAddress: ip,
+      userAgent: req.headers.get("user-agent") || "Browser",
     });
-
-    // Set HTTP-only session cookie
-    const cookieStore = await cookies();
-    cookieStore.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60, // 7 days
-      path: "/",
-    });
-
-    if (companyId) {
-      cookieStore.set("nfvs_active_company", companyId, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 7 * 24 * 60 * 60,
-        path: "/",
-      });
-    }
 
     invalidateUserSessionCache(user.id);
 
-    // Audit log
-    await AuditService.logMutation({
+    // Audit log (non-blocking)
+    AuditService.logMutation({
       actorId: user.id,
       organizationId: companyId || undefined,
       action: "AUTH_LOGIN_SUCCESS",
@@ -74,7 +99,7 @@ export async function POST(req: NextRequest) {
       metadata: { source: "login_route" },
       ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
       userAgent: req.headers.get("user-agent") || "Browser",
-    });
+    }).catch(() => {});
 
     const designation = (user.employee?.designation || "").trim().toLowerCase();
     const isAccountant =
@@ -102,9 +127,62 @@ export async function POST(req: NextRequest) {
                       : user.roleCode === "HR"
                         ? "/app/dashboard/hr"
                         : "/app/overview";
-    return successResponse({ ...user, targetDashboard });
-  } catch (error) {
+    const response = successResponse({ ...user, targetDashboard });
+
+    // Set HTTP-only session cookie directly on response object
+    response.cookies.set(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 7 * 24 * 60 * 60, // 7 days
+      path: "/",
+    });
+
+    if (companyId) {
+      response.cookies.set("nfvs_active_company", companyId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 7 * 24 * 60 * 60,
+        path: "/",
+      });
+    }
+
+    // Also sync to next/headers cookieStore if available
+    try {
+      const cookieStore = await cookies();
+      cookieStore.set(SESSION_COOKIE_NAME, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 7 * 24 * 60 * 60,
+        path: "/",
+      });
+
+      if (companyId) {
+        cookieStore.set("nfvs_active_company", companyId, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          maxAge: 7 * 24 * 60 * 60,
+          path: "/",
+        });
+      }
+    } catch {}
+
+    return response;
+  } catch (error: any) {
     console.error("[Login API Error]:", error);
+
+    // Fail closed with 503 Service Unavailable when the database is offline/unreachable
+    if (error?.code === "DATABASE_UNAVAILABLE") {
+      return errorResponse(
+        "Authentication service temporarily unavailable",
+        "SERVICE_UNAVAILABLE",
+        503
+      );
+    }
+
     return errorResponse(
       "Authentication failed due to server error",
       "INTERNAL_ERROR",

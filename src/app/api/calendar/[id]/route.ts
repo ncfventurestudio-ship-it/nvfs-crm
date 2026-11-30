@@ -27,6 +27,11 @@ export async function GET(
 
     if (!event) return errorResponse("Calendar event not found", "NOT_FOUND", 404);
 
+    const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && event.organizationId && event.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: Access denied to calendar event from another organization", "FORBIDDEN", 403);
+    }
+
     return successResponse(event);
   } catch (error: any) {
     console.error("[Calendar GET ID Error]:", error);
@@ -53,6 +58,11 @@ export async function DELETE(
     }
 
     if (!event) return errorResponse("Calendar event not found", "NOT_FOUND", 404);
+
+    const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && event.organizationId && event.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: You cannot delete a calendar event from another organization", "FORBIDDEN", 403);
+    }
 
     const userEmpId = user.employee?.id || user.id;
     const isCreator = event.creatorId === userEmpId;

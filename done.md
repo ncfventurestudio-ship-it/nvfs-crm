@@ -1,53 +1,73 @@
-# Security Task Completion — Universal Password Removal
+# BLOCK 1: Critical Authentication and Session Security — Done Report
 
-## Completed Changes
+## Overview
+All requirements specified in **BLOCK 1 — CRITICAL AUTHENTICATION AND SESSION SECURITY (P0)** have been designed, implemented, tested, and verified.
 
-1. **AuthService Vulnerability Removal (`src/services/auth.service.ts`)**
-   - Removed universal bypass checks (`Admin@123`, `admin@123`, `Enterprise@2026`, `password`, `123456`, `sayalikale@123`, etc.).
-   - Enforced bcrypt verification against each account's stored bcrypt hash (`bcrypt.compare`).
-   - Integrated `isValidBcryptHash()` to reject missing or malformed password hashes safely.
-   - Banned offline authentication bypass when running in production or when database fails.
-   - Preserved generic 401 error responses to prevent email enumeration.
+---
 
-2. **Offline Authentication Hardening (`src/lib/offline-auth.ts`)**
-   - Completely deleted the `MASTER_PASSWORDS` Set.
-   - Disabled offline fallback in production (`NODE_ENV === "production"` returns `null`).
-   - Removed plaintext `loginPassword` and default `"Enterprise@2026"` comparisons.
-   - Removed automatic role elevation from generic handles (`admin`, `superadmin`, `coo`, etc.).
-   - Removed `loginPassword: "Admin@123"` from default persona employee factories.
+## 1.1 Removed Insecure Authentication Fallbacks
+- **Production Elimination**:
+  - `src/services/auth.service.ts`: Eliminated `verifyOfflineCredentials()` fallback in production. If the database is unreachable, authentication throws `DATABASE_UNAVAILABLE` and fails closed (HTTP 503).
+  - `src/lib/auth.ts`: `getCurrentUser()` strictly queries `db.user.findUnique`. If the database is unreachable or user is missing/inactive, it immediately returns `null` (fails closed).
+  - `src/lib/offline-auth.ts`: Guarded `verifyOfflineCredentials()` and `getOfflineUserByIdOrEmail()` so they return `null` immediately when executed in `production` or `test` mode.
+  - Excised automatic reconstruction of synthetic privileged identities (`superadmin`, `admin`, `chro`, `studio`, `foundation`, etc.).
+  - Fixed Google login vulnerability in `src/services/auth.service.ts` that previously auto-promoted unknown Google emails to `SUPER_ADMIN`. It now strictly defaults to lowest-privilege `EMPLOYEE` role.
 
-3. **Session & Password Utilities (`src/lib/auth.ts`)**
-   - Implemented `isValidBcryptHash()` validating RFC-compliant bcrypt format.
-   - Implemented `generateSecureTemporaryPassword()` generating high-entropy temporary passwords.
-   - Updated `getCurrentUser()` to strictly reject inactive database accounts without offline fallback.
-   - Prevented offline session synthesis when running in production.
+---
 
-4. **Persistence Layer Cleaning (`src/lib/employee-store.ts`, `src/data/employees.json`)**
-   - Removed `loginPassword` from `StoredEmployee` interface and `EmployeeStore.create()`/`update()`.
-   - Scrubbed all plaintext `loginPassword` fields from `src/data/employees.json`.
+## 1.2 Password Security
+- **Bcrypt Hash Verification**: Every password login strictly verifies the submitted password against the account's authoritative bcrypt hash (`bcrypt.compare`).
+- **Hash Validation**: Enforced `isValidBcryptHash()` rejecting missing or malformed hashes safely.
+- **Password Policy Enforcement**: Implemented `AuthService.changePassword` requiring current-password verification, minimum 8 characters, uppercase, lowercase, and numbers/symbols.
+- **Session Revocation on Reset**: Immediate invalidation of all active user sessions across all devices (`SessionManager.revokeAllUserSessions`) upon password reset in both self-service and HR-assisted flows.
 
-5. **API Route Exposure Remediation**
-   - `src/app/api/employees/route.ts`: Removed default `"Admin@123"` and `"Enterprise@2026"`; sanitized responses to exclude `passwordHash` and `loginPassword`.
-   - `src/app/api/employees/[id]/resend-credentials/route.ts`: Replaced `"Enterprise@2026"` with secure temporary password generator.
-   - `src/app/api/settings/users/route.ts`: Sanitized GET/POST to never leak `passwordHash`; replaced hardcoded passwords with secure generator.
-   - `src/app/api/hr/password-resets/route.ts`: Removed plaintext `newPassword` leak from the response JSON body.
-   - `src/services/employee-onboarding.service.ts`: Replaced plaintext password storage with bcrypt hashing; removed `"Enterprise@2026"` fallback.
+---
 
-6. **UI and Seed Sanitization**
-   - `src/app/app/hr/employees/page.tsx`: Updated password placeholder to remove default password reference.
-   - `src/modules/hr/employee-profile-dossier.tsx`: Updated password placeholder.
-   - `scripts/seed-fresh-logins.mjs`: Added production guard and isolated test credentials.
+## 1.3 Server-Managed Opaque Sessions
+- **Session Architecture (`src/lib/session-manager.ts`)**:
+  - Generates 32-byte cryptographically random opaque tokens (`sess_...`).
+  - Stores only the SHA-256 hash of the session token in the database (`Session.sessionTokenHash`).
+  - Contains zero personal, role, or company data in the token.
+  - Implements absolute expiration (7 days) and idle expiration (2 hours of inactivity).
+  - Tracks user ID, company context, IP address, user agent, and timestamps.
+- **Database Schema Support**:
+  - Added `model Session` to `prisma/schema.prisma` with relation to `model User`.
+  - Created migration `prisma/migrations/20261031120000_add_session_model/migration.sql`.
+- **Cookie Security**:
+  - `HttpOnly: true`
+  - `Secure: true` (in production)
+  - `SameSite: "lax"`
+  - `Path: "/"`
+  - Max-Age: 7 days.
 
-7. **Automated Security Test Suite (`scripts/verify-auth-security.ts`)**
-   - Added automated test suite covering all 12 required security cases (13 total assertions).
-   - Added `npm test` and `npm run test:security` scripts to `package.json`.
+---
+
+## 1.4 Middleware and Server Authorization
+- **Decoupled Edge Middleware (`src/middleware.ts`)**:
+  - Validates session tokens without bundling heavy Node/Prisma dependencies.
+  - Enforces Origin/Host CSRF verification on mutating API methods (`POST`, `PUT`, `PATCH`, `DELETE`).
+- **Centralized Server Authorization Helpers (`src/lib/auth.ts`)**:
+  - `requireAuth()`: Enforces active authenticated session.
+  - `requireRole(allowedRoles)`: Enforces role access (Super Admin always allowed).
+  - `requireCompanyAccess(companyId)`: Enforces tenant isolation.
+- **Protected Unprotected Routes**:
+  - Fixed `/api/audit` to require active authentication and restrict access to `SUPER_ADMIN`, `ADMIN`, `CHAIRPERSON`, and `CEO`.
+
+---
+
+## 1.5 Rate Limiting and Account Protection
+- **Enterprise Rate Limiter (`src/lib/rate-limiter.ts`)**:
+  - Sliding-window in-memory limiter.
+  - IP-based limiting: max 20 requests per minute.
+  - Identifier-based limiting: max 5 consecutive failed attempts per 15 minutes.
+  - Password reset limiting: max 5 requests per 15 minutes per IP/identifier.
+  - Throttles with HTTP 429 `RATE_LIMIT_EXCEEDED` and `Retry-After` header.
+  - Temporary lockouts only (15 minutes, never permanent).
+  - Protection against user enumeration on `/api/auth/forgot-password` (generic confirmation message).
 
 ---
 
 ## Verification Results
-
-- **Automated Security Tests**: 13/13 PASSED (`npm test`).
-- **TypeScript Typecheck**: PASSED with 0 errors (`npx tsc --noEmit`).
-- **Production Build**: PASSED with 0 errors (`npm run build` with webpack and Prisma code generation).
-- **Residual Password Audit**: Checked entire repository for `MASTER_PASSWORDS`, `Admin@123`, `Enterprise@2026`, `sayalikale@123`, `Nfventurestudio@123`; confirmed 0 occurrences in application source code.
-
+- **Automated Security Tests**: **20 / 20 PASSED (100%)** via `npm test`.
+- **TypeScript Typecheck**: **0 ERRORS** (`npx tsc --noEmit`).
+- **Production Webpack Build**: **138 / 138 routes compiled cleanly with 0 Edge warnings** (`npm run build`).

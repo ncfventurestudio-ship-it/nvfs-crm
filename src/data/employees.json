@@ -20,13 +20,15 @@
       "id": "usr_naree_coo",
       "email": "coo@nf.in",
       "isActive": true,
+      "passwordHash": "$2b$10$mAWfQCtRFNDkj.oOQpmcsO4o/p7.ZyQuKov1UMdci6ryskx5WeJve",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "COO",
         "name": "Chief Operating Officer",
         "level": 80
       }
     },
-    "passwordHash": null,
+    "passwordHash": "$2b$10$mAWfQCtRFNDkj.oOQpmcsO4o/p7.ZyQuKov1UMdci6ryskx5WeJve",
     "organization": {
       "id": "org_naree_foundation",
       "name": "Naree Foundation",
@@ -40,11 +42,11 @@
     "employmentType": "FULL_TIME",
     "employmentStatus": "ACTIVE",
     "workMode": "HYBRID",
-    "location": "Headquarters (Mumbai)",
+    "location": "Headquarters (Pune)",
     "hireDate": "2024-01-01T00:00:00.000Z",
     "emergencyContact": "Operations Next of Kin (+91 98200 99887)",
     "onboardingStatus": "COMPLETED",
-    "profileCompletion": 30,
+    "profileCompletion": 100,
     "assignedTasks": [],
     "operationAssignments": [],
     "onDutyAssignments": [],
@@ -52,7 +54,8 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2026-10-23T09:49:00.833Z",
-    "updatedAt": "2026-10-23T09:49:05.166Z"
+    "updatedAt": "2026-11-30T14:12:15.694Z",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_nfvs_coo",
@@ -75,13 +78,15 @@
       "id": "usr_nfvs_coo",
       "email": "coo@nfvs.in",
       "isActive": true,
+      "passwordHash": "$2b$10$mAWfQCtRFNDkj.oOQpmcsO4o/p7.ZyQuKov1UMdci6ryskx5WeJve",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "COO",
         "name": "Chief Operating Officer",
         "level": 80
       }
     },
-    "passwordHash": null,
+    "passwordHash": "$2b$10$mAWfQCtRFNDkj.oOQpmcsO4o/p7.ZyQuKov1UMdci6ryskx5WeJve",
     "organization": {
       "id": "org_nfvs_studio",
       "name": "Naree Foundation Venture Studio (NFVS)",
@@ -99,7 +104,7 @@
     "hireDate": "2024-01-01T00:00:00.000Z",
     "emergencyContact": "Operations Next of Kin (+91 98200 99887)",
     "onboardingStatus": "COMPLETED",
-    "profileCompletion": 41,
+    "profileCompletion": 100,
     "assignedTasks": [],
     "operationAssignments": [],
     "onDutyAssignments": [],
@@ -107,7 +112,7 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2026-10-23T09:44:02.022Z",
-    "updatedAt": "2026-10-23T09:45:18.460Z",
+    "updatedAt": "2026-11-30T14:12:15.693Z",
     "profile": {
       "bloodGroup": "B+",
       "nationality": "Indian",
@@ -116,7 +121,8 @@
       "state": "Maharashtra",
       "country": "India",
       "skills": "Executive Strategy, Operations Scaling, Resource Optimization"
-    }
+    },
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_1792238824487_nn8ir",
@@ -142,7 +148,9 @@
       "role": {
         "code": "EMPLOYEE",
         "name": "Staff Employee"
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "organization": {
       "id": "org_nfvs_studio",
@@ -164,7 +172,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2026-10-17T12:07:04.487Z",
-    "updatedAt": "2026-10-17T12:07:04.487Z"
+    "updatedAt": "2026-10-17T12:07:04.487Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_nfvs_gouri_029",
@@ -194,18 +204,18 @@
     "emergencyContact": "Anand Jadhav (+91 98200 54321)",
     "onboardingStatus": "COMPLETED",
     "profileCompletion": 100,
-    "passwordHash": "$2b$10$SlyDM2tTuuOHr6pG.xQRj.zeFn0IF06svGH3cVzlW3zC0n1Zeb5n2",
-    "previousPasswordHash": "$2b$10$J4keCUI7gS41z8KCjXfIAO0Wx4xICiJrpcuwTWljJi5ivl99uVz2C",
+    "passwordHash": "$2b$10$sDWoTC/aD8bi/DP1jkLNZeQMDMwvsQzI/oqqiW3./Q9CHGRDJ1/nW",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
     "user": {
       "id": "usr_emp_nfvs_gouri_029",
       "email": "gourisjadhav2006@gmail.com",
       "isActive": true,
-      "passwordHash": "$2b$10$SlyDM2tTuuOHr6pG.xQRj.zeFn0IF06svGH3cVzlW3zC0n1Zeb5n2",
-      "previousPasswordHash": "$2b$10$J4keCUI7gS41z8KCjXfIAO0Wx4xICiJrpcuwTWljJi5ivl99uVz2C",
+      "passwordHash": "$2b$10$sDWoTC/aD8bi/DP1jkLNZeQMDMwvsQzI/oqqiW3./Q9CHGRDJ1/nW",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "EMPLOYEE",
-        "name": "Software Engineer",
-        "level": 10
+        "name": "Staff Contributor",
+        "level": 20
       }
     },
     "assignedTasks": [],
@@ -253,7 +263,9 @@
         "code": "EMPLOYEE",
         "name": "Senior Frontend Engineer",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -262,7 +274,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-02-15T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_nfvs_0008",
@@ -300,7 +314,9 @@
         "code": "EMPLOYEE",
         "name": "Systems Engineer",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -309,7 +325,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-01-10T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_nfvs_0009",
@@ -347,7 +365,9 @@
         "code": "EMPLOYEE",
         "name": "Operations Specialist",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -356,7 +376,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-04-01T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_hr_01",
@@ -376,22 +398,28 @@
     "organization": {
       "id": "org_nfvs_studio",
       "name": "Naree Foundation Venture Studio (NFVS)",
-      "code": "NFVS-STUDIO"
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
     },
     "employmentType": "FULL_TIME",
     "employmentStatus": "ACTIVE",
     "workMode": "HYBRID",
     "location": "Headquarters (Mumbai)",
     "hireDate": "2024-01-15T00:00:00.000Z",
-    "emergencyContact": "Ramesh Kale (+91 98765 99999)",
+    "emergencyContact": "Sayali Next of Kin (+91 98200 99887)",
     "onboardingStatus": "COMPLETED",
-    "profileCompletion": 30,
-    "passwordHash": "$2b$10$hAD.TYLMSlHFNwGbfbvC9uEztU8ud.AEcbxf9Iw4v22vjJyGki.ge",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$G9xYTttx7g/avuDiaJyJAOKX0I9YeJOs1E6Ps6YUTnFkgwuafv8Eq",
     "user": {
       "id": "usr_hr_nfvs",
       "email": "hr@nfvs.in",
       "isActive": true,
-      "passwordHash": "$2b$10$hAD.TYLMSlHFNwGbfbvC9uEztU8ud.AEcbxf9Iw4v22vjJyGki.ge",
+      "passwordHash": "$2b$10$G9xYTttx7g/avuDiaJyJAOKX0I9YeJOs1E6Ps6YUTnFkgwuafv8Eq",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "HR",
         "name": "Human Resources Officer",
@@ -405,13 +433,14 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-01-15T00:00:00.000Z",
-    "updatedAt": "2026-10-31T08:13:54.396Z"
+    "updatedAt": "2026-11-30T14:12:15.694Z",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_superadmin_01",
     "organizationId": "org_nfvs_studio",
     "employeeNumber": "NFVS-SA-001",
-    "firstName": "Enterprise",
+    "firstName": "Chief",
     "lastName": "Superadmin",
     "email": "superadmin@nfvs.internal",
     "phone": "+91 98765 00000",
@@ -425,11 +454,16 @@
     "organization": {
       "id": "org_nfvs_studio",
       "name": "Naree Foundation Venture Studio (NFVS)",
-      "code": "NFVS-STUDIO"
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
     },
     "employmentType": "FULL_TIME",
     "employmentStatus": "ACTIVE",
-    "workMode": "ON_SITE",
+    "workMode": "HYBRID",
     "location": "Headquarters (Mumbai)",
     "hireDate": "2023-01-01T00:00:00.000Z",
     "emergencyContact": "Enterprise Governance Board",
@@ -439,9 +473,11 @@
       "id": "usr_superadmin",
       "email": "superadmin@nfvs.internal",
       "isActive": true,
+      "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "SUPER_ADMIN",
-        "name": "Super Administrator",
+        "name": "Platform Super Administrator",
         "level": 100
       }
     },
@@ -451,8 +487,10 @@
     "isFree": true,
     "activeTasksCount": 0,
     "activeOpsCount": 0,
-    "createdAt": "2023-01-01T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z",
+    "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_hr_naree_01",
@@ -463,31 +501,37 @@
     "email": "hr@nf.in",
     "phone": "+91 98765 12345",
     "designation": "HR Operations Officer",
-    "departmentId": "dept_hr_nf",
+    "departmentId": "dept_hr",
     "department": {
-      "id": "dept_hr_nf",
-      "name": "Human Capital & Social Impact",
+      "id": "dept_hr",
+      "name": "Human Resources",
       "code": "HR"
     },
     "organization": {
       "id": "org_naree_foundation",
       "name": "Naree Foundation",
-      "code": "NAREE"
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
     },
     "employmentType": "FULL_TIME",
     "employmentStatus": "ACTIVE",
     "workMode": "HYBRID",
     "location": "Headquarters (Pune)",
     "hireDate": "2024-01-15T00:00:00.000Z",
-    "emergencyContact": "Alok Sharma (+91 98765 54321)",
+    "emergencyContact": "Pooja Next of Kin (+91 98200 99887)",
     "onboardingStatus": "COMPLETED",
     "profileCompletion": 100,
-    "passwordHash": "$2b$10$hAD.TYLMSlHFNwGbfbvC9uEztU8ud.AEcbxf9Iw4v22vjJyGki.ge",
+    "passwordHash": "$2b$10$G9xYTttx7g/avuDiaJyJAOKX0I9YeJOs1E6Ps6YUTnFkgwuafv8Eq",
     "user": {
       "id": "usr_hr_nf",
       "email": "hr@nf.in",
       "isActive": true,
-      "passwordHash": "$2b$10$hAD.TYLMSlHFNwGbfbvC9uEztU8ud.AEcbxf9Iw4v22vjJyGki.ge",
+      "passwordHash": "$2b$10$G9xYTttx7g/avuDiaJyJAOKX0I9YeJOs1E6Ps6YUTnFkgwuafv8Eq",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
       "role": {
         "code": "HR",
         "name": "Human Resources Officer",
@@ -501,7 +545,8 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-01-15T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-11-30T14:12:15.694Z",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_naree_field_108",
@@ -539,7 +584,9 @@
         "code": "EMPLOYEE",
         "name": "Outreach Program Coordinator",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -548,7 +595,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-02-01T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_naree_0001",
@@ -586,7 +635,9 @@
         "code": "EMPLOYEE",
         "name": "Social Welfare Supervisor",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -595,7 +646,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-01-01T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_naree_field_102",
@@ -633,7 +686,9 @@
         "code": "EMPLOYEE",
         "name": "Logistics Officer",
         "level": 10
-      }
+      },
+      "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+      "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -642,7 +697,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-03-15T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO",
+    "previousPasswordHash": "$2b$10$p5l57ZX/uoTMANKyYN1fO.uIK.W6uywCTAXhPmvcIuXBj3Mo8NSXO"
   },
   {
     "id": "emp_nfvs_atharv_001",
@@ -652,7 +709,7 @@
     "lastName": "Narawade",
     "email": "atharvnarawade@gmail.com",
     "phone": "+91 91720 54321",
-    "designation": "Lead Systems Architect",
+    "designation": "Lead Systems Architect & Core Developer",
     "departmentId": "dept_eng",
     "department": {
       "id": "dept_eng",
@@ -677,10 +734,12 @@
       "email": "atharvnarawade@gmail.com",
       "isActive": true,
       "role": {
-        "code": "EMPLOYEE",
-        "name": "Lead Systems Architect",
-        "level": 30
-      }
+        "code": "SUPER_ADMIN",
+        "name": "Super Administrator",
+        "level": 100
+      },
+      "passwordHash": "$2b$10$MlVGVcwid5mgbHtqHPdC1OCcTdjTJEVbLhc8T2C5aOE/2BsSI0rBC",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
     },
     "assignedTasks": [],
     "operationAssignments": [],
@@ -689,7 +748,9 @@
     "activeTasksCount": 0,
     "activeOpsCount": 0,
     "createdAt": "2024-01-01T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$MlVGVcwid5mgbHtqHPdC1OCcTdjTJEVbLhc8T2C5aOE/2BsSI0rBC",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
   },
   {
     "id": "emp_nfvs_prasad_002",
@@ -724,8 +785,572 @@
       "email": "prasadpilke23@gmail.com",
       "isActive": true,
       "role": {
-        "code": "EMPLOYEE",
-        "name": "Senior DevOps Engineer",
+        "code": "ADMIN",
+        "name": "Platform Administrator",
+        "level": 95
+      },
+      "passwordHash": "$2b$10$XA1Z96/XYcIntONJXiVJT.zJxLLoSLvSkNjO5ZweZRZTb43q9dEBW",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-15T00:00:00.000Z",
+    "updatedAt": "2026-10-17T00:00:00.000Z",
+    "passwordHash": "$2b$10$XA1Z96/XYcIntONJXiVJT.zJxLLoSLvSkNjO5ZweZRZTb43q9dEBW",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq"
+  },
+  {
+    "id": "emp_nfvs_superadmin",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-EXEC-001",
+    "firstName": "Enterprise",
+    "lastName": "Superadmin",
+    "email": "superadmin@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Platform Super Administrator",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Enterprise Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_superadmin",
+      "email": "superadmin@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "SUPER_ADMIN",
+        "name": "Platform Super Administrator",
+        "level": 100
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.692Z"
+  },
+  {
+    "id": "emp_nfvs_admin",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-EXEC-001",
+    "firstName": "System",
+    "lastName": "Admin",
+    "email": "admin@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Platform Administrator",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "System Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$I546YWD1X1IfaFUfG67KaeL5O07sQA210hzSpwxCb2Msk87IoF9FW",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_admin",
+      "email": "admin@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$I546YWD1X1IfaFUfG67KaeL5O07sQA210hzSpwxCb2Msk87IoF9FW",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "ADMIN",
+        "name": "Platform Administrator",
+        "level": 95
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.693Z"
+  },
+  {
+    "id": "emp_nfvs_ceo",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-EXEC-001",
+    "firstName": "Chief",
+    "lastName": "Executive",
+    "email": "ceo@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Executive Officer",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Chief Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$ohhprQBiQdLQHT2LDip2/uJxGul7wFX6O0iY/lf729q8cY1al.Pmi",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_ceo",
+      "email": "ceo@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$ohhprQBiQdLQHT2LDip2/uJxGul7wFX6O0iY/lf729q8cY1al.Pmi",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CEO",
+        "name": "Chief Executive Officer",
+        "level": 90
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.693Z"
+  },
+  {
+    "id": "emp_nfvs_cfo",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-FIN-001",
+    "firstName": "Finance",
+    "lastName": "Director",
+    "email": "cfo@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Financial Officer",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Finance Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$ij2.9w8UcHRG8z4i/V2QoeXRGcGtX14lRgp.Kt7BRz8SL2RCH0Y3K",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_cfo",
+      "email": "cfo@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$ij2.9w8UcHRG8z4i/V2QoeXRGcGtX14lRgp.Kt7BRz8SL2RCH0Y3K",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CFO",
+        "name": "Chief Financial Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_cio",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-INTL-001",
+    "firstName": "Information",
+    "lastName": "Director",
+    "email": "cio@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Information Officer",
+    "departmentId": "dept_intl",
+    "department": {
+      "id": "dept_intl",
+      "name": "Information & Infrastructure",
+      "code": "INTL"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Information Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$MzIbF1M2lJWpArbWX4pyw.qdHcKio/ajOj4OhgXKlg626p2olZtzK",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_cio",
+      "email": "cio@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$MzIbF1M2lJWpArbWX4pyw.qdHcKio/ajOj4OhgXKlg626p2olZtzK",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CIO",
+        "name": "Chief Information Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_cmo",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-MKT-001",
+    "firstName": "Marketing",
+    "lastName": "Director",
+    "email": "cmo@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Marketing Officer",
+    "departmentId": "dept_mkt",
+    "department": {
+      "id": "dept_mkt",
+      "name": "Commercial & Marketing",
+      "code": "MKT"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Marketing Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$smXJtCnJDZTkfMrJWUPBEuUkLJ83MNaciITKHsEp7BQIUk1LT3gka",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_cmo",
+      "email": "cmo@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$smXJtCnJDZTkfMrJWUPBEuUkLJ83MNaciITKHsEp7BQIUk1LT3gka",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CMO",
+        "name": "Chief Marketing Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_cto",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-ENG-001",
+    "firstName": "Technology",
+    "lastName": "Director",
+    "email": "cto@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Technology Officer",
+    "departmentId": "dept_eng",
+    "department": {
+      "id": "dept_eng",
+      "name": "Engineering & Innovation Hub",
+      "code": "ENG"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Technology Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$IZnWCjJIvvqqfAPR3A0a.uduLqSqEt6uvOzFpvBPLO2CHFWJjQH7K",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_cto",
+      "email": "cto@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$IZnWCjJIvvqqfAPR3A0a.uduLqSqEt6uvOzFpvBPLO2CHFWJjQH7K",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CTO",
+        "name": "Chief Technology Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_depthead",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-OPS-001",
+    "firstName": "Department",
+    "lastName": "Head",
+    "email": "depthead@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Department Head",
+    "departmentId": "dept_ops",
+    "department": {
+      "id": "dept_ops",
+      "name": "Operations & Department Management",
+      "code": "OPS"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Department Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$8BxRQVRI2fbf/YlDiHE91uJkb5TCsM5GIqbKGLkHzq3PGVYl1mygq",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_depthead",
+      "email": "depthead@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$8BxRQVRI2fbf/YlDiHE91uJkb5TCsM5GIqbKGLkHzq3PGVYl1mygq",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "DEPARTMENT_HEAD",
+        "name": "Department Head",
+        "level": 40
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_manager",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-HR-001",
+    "firstName": "Team",
+    "lastName": "Manager",
+    "email": "manager@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Team Manager",
+    "departmentId": "dept_hr",
+    "department": {
+      "id": "dept_hr",
+      "name": "People & Team Operations",
+      "code": "HR"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Team Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$bm.JAyh5PG1VFAdeYQMhh.NIDZJiM2xfM5x4dOsLr2hRNEwnWqI3G",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_manager",
+      "email": "manager@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$bm.JAyh5PG1VFAdeYQMhh.NIDZJiM2xfM5x4dOsLr2hRNEwnWqI3G",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "MANAGER",
+        "name": "Team Manager",
+        "level": 30
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_teamlead",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-ENG-001",
+    "firstName": "Team",
+    "lastName": "Lead",
+    "email": "teamlead@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Team Lead",
+    "departmentId": "dept_eng",
+    "department": {
+      "id": "dept_eng",
+      "name": "Engineering & Innovation Hub",
+      "code": "ENG"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Team Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$YpfaM52hSs0ypCplajDaQedqJeATmtyw/kAaLvXQRnQrMgtfoalYS",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_teamlead",
+      "email": "teamlead@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$YpfaM52hSs0ypCplajDaQedqJeATmtyw/kAaLvXQRnQrMgtfoalYS",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "TEAM_LEAD",
+        "name": "Team Lead",
         "level": 20
       }
     },
@@ -735,7 +1360,1015 @@
     "isFree": true,
     "activeTasksCount": 0,
     "activeOpsCount": 0,
-    "createdAt": "2024-01-15T00:00:00.000Z",
-    "updatedAt": "2026-10-17T00:00:00.000Z"
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_employee",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-GEN-001",
+    "firstName": "Staff",
+    "lastName": "Member",
+    "email": "employee@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Staff Contributor",
+    "departmentId": "dept_gen",
+    "department": {
+      "id": "dept_gen",
+      "name": "General Operations",
+      "code": "GEN"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Staff Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$3SHQra9i6lqIrtQQ5MJo9esNKB3qbhsh0cOLXQfUmdLDJGKMnHKVS",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_employee",
+      "email": "employee@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$3SHQra9i6lqIrtQQ5MJo9esNKB3qbhsh0cOLXQfUmdLDJGKMnHKVS",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Staff Contributor",
+        "level": 10
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_accountant",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-FIN-099",
+    "firstName": "Chief",
+    "lastName": "Accountant",
+    "email": "accountant@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Senior Accountant & Ledger Specialist",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Chief Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_accountant",
+      "email": "accountant@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Senior Accountant",
+        "level": 50
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_accounts",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-FIN-100",
+    "firstName": "Chief",
+    "lastName": "Accountant",
+    "email": "accounts@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Financial Controller & Accounts Lead",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Chief Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_accounts",
+      "email": "accounts@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Senior Accountant",
+        "level": 50
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_superadmin",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-EXEC-001",
+    "firstName": "Enterprise",
+    "lastName": "Superadmin",
+    "email": "superadmin@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Platform Super Administrator",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Enterprise Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_superadmin",
+      "email": "superadmin@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$Smn58zcP4t3SCX0RZhFeAOzA2Z5cQFeVq00jgPDi2YCKHFcu2nPDG",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "SUPER_ADMIN",
+        "name": "Platform Super Administrator",
+        "level": 100
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_admin",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-EXEC-001",
+    "firstName": "System",
+    "lastName": "Admin",
+    "email": "admin@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Platform Administrator",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "System Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$I546YWD1X1IfaFUfG67KaeL5O07sQA210hzSpwxCb2Msk87IoF9FW",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_admin",
+      "email": "admin@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$I546YWD1X1IfaFUfG67KaeL5O07sQA210hzSpwxCb2Msk87IoF9FW",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "ADMIN",
+        "name": "Platform Administrator",
+        "level": 95
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_ceo",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-EXEC-001",
+    "firstName": "Chief",
+    "lastName": "Executive",
+    "email": "ceo@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Executive Director",
+    "departmentId": "dept_exec",
+    "department": {
+      "id": "dept_exec",
+      "name": "Executive Leadership",
+      "code": "EXEC"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Sunita Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$ohhprQBiQdLQHT2LDip2/uJxGul7wFX6O0iY/lf729q8cY1al.Pmi",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_ceo",
+      "email": "ceo@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$ohhprQBiQdLQHT2LDip2/uJxGul7wFX6O0iY/lf729q8cY1al.Pmi",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CEO",
+        "name": "Chief Executive Officer",
+        "level": 90
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_cfo",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-FIN-001",
+    "firstName": "Finance",
+    "lastName": "Director",
+    "email": "cfo@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Financial Officer",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Finance Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$ij2.9w8UcHRG8z4i/V2QoeXRGcGtX14lRgp.Kt7BRz8SL2RCH0Y3K",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_cfo",
+      "email": "cfo@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$ij2.9w8UcHRG8z4i/V2QoeXRGcGtX14lRgp.Kt7BRz8SL2RCH0Y3K",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CFO",
+        "name": "Chief Financial Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_cio",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-INTL-001",
+    "firstName": "Information",
+    "lastName": "Director",
+    "email": "cio@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Information Officer",
+    "departmentId": "dept_intl",
+    "department": {
+      "id": "dept_intl",
+      "name": "Information & Infrastructure",
+      "code": "INTL"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Information Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$MzIbF1M2lJWpArbWX4pyw.qdHcKio/ajOj4OhgXKlg626p2olZtzK",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_cio",
+      "email": "cio@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$MzIbF1M2lJWpArbWX4pyw.qdHcKio/ajOj4OhgXKlg626p2olZtzK",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CIO",
+        "name": "Chief Information Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_cmo",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-MKT-001",
+    "firstName": "Marketing",
+    "lastName": "Director",
+    "email": "cmo@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Marketing Officer",
+    "departmentId": "dept_mkt",
+    "department": {
+      "id": "dept_mkt",
+      "name": "Commercial & Marketing",
+      "code": "MKT"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Marketing Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$smXJtCnJDZTkfMrJWUPBEuUkLJ83MNaciITKHsEp7BQIUk1LT3gka",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_cmo",
+      "email": "cmo@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$smXJtCnJDZTkfMrJWUPBEuUkLJ83MNaciITKHsEp7BQIUk1LT3gka",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CMO",
+        "name": "Chief Marketing Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_cto",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-ENG-001",
+    "firstName": "Technology",
+    "lastName": "Director",
+    "email": "cto@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chief Technology Officer",
+    "departmentId": "dept_eng",
+    "department": {
+      "id": "dept_eng",
+      "name": "Engineering & Innovation Hub",
+      "code": "ENG"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Technology Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$IZnWCjJIvvqqfAPR3A0a.uduLqSqEt6uvOzFpvBPLO2CHFWJjQH7K",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_cto",
+      "email": "cto@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$IZnWCjJIvvqqfAPR3A0a.uduLqSqEt6uvOzFpvBPLO2CHFWJjQH7K",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CTO",
+        "name": "Chief Technology Officer",
+        "level": 80
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_depthead",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-OPS-001",
+    "firstName": "Department",
+    "lastName": "Head",
+    "email": "depthead@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Department Head",
+    "departmentId": "dept_ops",
+    "department": {
+      "id": "dept_ops",
+      "name": "Operations & Department Management",
+      "code": "OPS"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Department Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$8BxRQVRI2fbf/YlDiHE91uJkb5TCsM5GIqbKGLkHzq3PGVYl1mygq",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_depthead",
+      "email": "depthead@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$8BxRQVRI2fbf/YlDiHE91uJkb5TCsM5GIqbKGLkHzq3PGVYl1mygq",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "DEPARTMENT_HEAD",
+        "name": "Department Head",
+        "level": 40
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_manager",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-HR-001",
+    "firstName": "Team",
+    "lastName": "Manager",
+    "email": "manager@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Team Manager",
+    "departmentId": "dept_hr",
+    "department": {
+      "id": "dept_hr",
+      "name": "People & Team Operations",
+      "code": "HR"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Team Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$bm.JAyh5PG1VFAdeYQMhh.NIDZJiM2xfM5x4dOsLr2hRNEwnWqI3G",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_manager",
+      "email": "manager@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$bm.JAyh5PG1VFAdeYQMhh.NIDZJiM2xfM5x4dOsLr2hRNEwnWqI3G",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "MANAGER",
+        "name": "Team Manager",
+        "level": 30
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_teamlead",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-ENG-001",
+    "firstName": "Team",
+    "lastName": "Lead",
+    "email": "teamlead@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Team Lead",
+    "departmentId": "dept_eng",
+    "department": {
+      "id": "dept_eng",
+      "name": "Engineering & Innovation Hub",
+      "code": "ENG"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Team Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$YpfaM52hSs0ypCplajDaQedqJeATmtyw/kAaLvXQRnQrMgtfoalYS",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_teamlead",
+      "email": "teamlead@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$YpfaM52hSs0ypCplajDaQedqJeATmtyw/kAaLvXQRnQrMgtfoalYS",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "TEAM_LEAD",
+        "name": "Team Lead",
+        "level": 20
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_employee",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-GEN-001",
+    "firstName": "Staff",
+    "lastName": "Member",
+    "email": "employee@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Staff Contributor",
+    "departmentId": "dept_gen",
+    "department": {
+      "id": "dept_gen",
+      "name": "General Operations",
+      "code": "GEN"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Staff Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$3SHQra9i6lqIrtQQ5MJo9esNKB3qbhsh0cOLXQfUmdLDJGKMnHKVS",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_employee",
+      "email": "employee@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$3SHQra9i6lqIrtQQ5MJo9esNKB3qbhsh0cOLXQfUmdLDJGKMnHKVS",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Staff Contributor",
+        "level": 10
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_accountant",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-FIN-099",
+    "firstName": "Chief",
+    "lastName": "Accountant",
+    "email": "accountant@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Senior Accountant & Ledger Specialist",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Chief Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_accountant",
+      "email": "accountant@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Senior Accountant",
+        "level": 50
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_naree_accounts",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-FIN-100",
+    "firstName": "Chief",
+    "lastName": "Accountant",
+    "email": "accounts@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Financial Controller & Accounts Lead",
+    "departmentId": "dept_fin",
+    "department": {
+      "id": "dept_fin",
+      "name": "Finance & Accounts",
+      "code": "FIN"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Chief Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_accounts",
+      "email": "accounts@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$luTRaT3JZjrtJwd.izzkNu4VuAKVfY/mDf52wir.Gc3nBkRywSv1m",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "EMPLOYEE",
+        "name": "Senior Accountant",
+        "level": 50
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
+  },
+  {
+    "id": "emp_nfvs_chairperson",
+    "organizationId": "org_nfvs_studio",
+    "employeeNumber": "NFVS-BOARD-001",
+    "firstName": "Board",
+    "lastName": "Chairperson",
+    "email": "chairperson@nfvs.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chairperson & Board Executive",
+    "departmentId": "dept_board",
+    "department": {
+      "id": "dept_board",
+      "name": "Executive Board",
+      "code": "BOARD"
+    },
+    "organization": {
+      "id": "org_nfvs_studio",
+      "name": "Naree Foundation Venture Studio (NFVS)",
+      "code": "NFVS-STUDIO",
+      "primaryColor": "#2563eb",
+      "secondaryColor": "#1e40af",
+      "industry": "Technology & Venture Studio",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Mumbai)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Board Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$nFbsx4DXVwZnQs7kposZW.KsuCT281JnSv4go/12.Mm/e689FS5CG",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_nfvs_chairperson",
+      "email": "chairperson@nfvs.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$nFbsx4DXVwZnQs7kposZW.KsuCT281JnSv4go/12.Mm/e689FS5CG",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CHAIRPERSON",
+        "name": "Chairperson",
+        "level": 98
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.693Z"
+  },
+  {
+    "id": "emp_naree_chairperson",
+    "organizationId": "org_naree_foundation",
+    "employeeNumber": "NAREE-BOARD-001",
+    "firstName": "Board",
+    "lastName": "Chairperson",
+    "email": "chairperson@nf.in",
+    "phone": "+91 98200 45120",
+    "designation": "Chairperson & Board Executive",
+    "departmentId": "dept_board",
+    "department": {
+      "id": "dept_board",
+      "name": "Executive Board",
+      "code": "BOARD"
+    },
+    "organization": {
+      "id": "org_naree_foundation",
+      "name": "Naree Foundation",
+      "code": "NAREE",
+      "primaryColor": "#10b981",
+      "secondaryColor": "#059669",
+      "industry": "Social Impact & Community Empowerment",
+      "currency": "INR",
+      "status": "ACTIVE"
+    },
+    "employmentType": "FULL_TIME",
+    "employmentStatus": "ACTIVE",
+    "workMode": "HYBRID",
+    "location": "Headquarters (Pune)",
+    "hireDate": "2024-01-01T00:00:00.000Z",
+    "emergencyContact": "Board Next of Kin (+91 98200 99887)",
+    "onboardingStatus": "COMPLETED",
+    "profileCompletion": 100,
+    "passwordHash": "$2b$10$nFbsx4DXVwZnQs7kposZW.KsuCT281JnSv4go/12.Mm/e689FS5CG",
+    "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+    "user": {
+      "id": "usr_naree_chairperson",
+      "email": "chairperson@nf.in",
+      "isActive": true,
+      "passwordHash": "$2b$10$nFbsx4DXVwZnQs7kposZW.KsuCT281JnSv4go/12.Mm/e689FS5CG",
+      "previousPasswordHash": "$2b$10$7RtVUGnzBdFh6G/tD0UT/.xHW2UaiMyhYoBoo4Kkv3r0jwLYHV2tq",
+      "role": {
+        "code": "CHAIRPERSON",
+        "name": "Chairperson",
+        "level": 98
+      }
+    },
+    "assignedTasks": [],
+    "operationAssignments": [],
+    "onDutyAssignments": [],
+    "isFree": true,
+    "activeTasksCount": 0,
+    "activeOpsCount": 0,
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2026-11-30T14:12:15.694Z"
   }
 ]

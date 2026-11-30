@@ -115,7 +115,7 @@ export function CeoCriticalAlerts({ alerts }: CeoCriticalAlertsProps) {
 
             <div className="pt-2 border-t border-slate-800/80 flex justify-end">
               <Link
-                href={alert.href}
+                href={alert.href || "/app/overview"}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-400 hover:text-blue-300 transition-colors"
               >
                 Take Action <ArrowRight className="h-3 w-3" />

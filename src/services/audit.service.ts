@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 
 export interface LogMutationParams {
   actorId?: string | null;
@@ -38,9 +38,12 @@ export class AuditService {
     ipAddress,
     userAgent,
   }: LogMutationParams) {
+    if (isDbCircuitOpen()) {
+      return null;
+    }
     try {
       const orgId = organizationId || companyId || null;
-      return await db.auditLog.create({
+      const createPromise = db.auditLog.create({
         data: {
           actorId: actorId || null,
           organizationId: orgId,
@@ -54,8 +57,12 @@ export class AuditService {
           userAgent: userAgent || null,
         },
       });
+      return await Promise.race([
+        createPromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Audit log DB timeout")), 200)),
+      ]);
     } catch (error) {
-      console.error("[AuditService Error]: Failed to write audit trail", error);
+      recordDbFailure(error);
       return null;
     }
   }

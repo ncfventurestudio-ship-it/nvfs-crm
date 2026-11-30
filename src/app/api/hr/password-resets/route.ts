@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, SessionManager, revokeUserSessions } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
@@ -210,6 +210,9 @@ export async function POST(req: NextRequest) {
             isActive: true,
           },
         });
+        // Invalidate all active sessions across all devices (P0 requirement 1.2, 1.3)
+        await SessionManager.revokeAllUserSessions(userId);
+        revokeUserSessions(userId);
       }
 
       if (dbEmployeeRequest?.id) {

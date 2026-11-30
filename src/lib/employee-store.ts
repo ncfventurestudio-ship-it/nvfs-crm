@@ -536,7 +536,8 @@ export class EmployeeStore {
         (e) =>
           e.email.toLowerCase() === q ||
           e.employeeNumber.toLowerCase() === q ||
-          e.id.toLowerCase() === q
+          e.id.toLowerCase() === q ||
+          (e.user && e.user.id && e.user.id.toLowerCase() === q)
       ) || null
     );
   }

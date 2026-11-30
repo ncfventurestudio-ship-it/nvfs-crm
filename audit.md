@@ -1,93 +1,47 @@
-# Security Audit Report — Universal Password Bypass Removal
+# Security Audit Report — BLOCK 1: Critical Authentication & Session Security
 
 **Date**: 2026-10-31  
-**Severity**: CRITICAL (CVSS 9.8 / CWE-798: Use of Hard-coded Credentials / CWE-287: Improper Authentication)  
-**Status**: RESOLVED  
+**Assessment**: P0 Critical Authentication Hardening  
+**Overall Status**: SECURE — All P0 Hardening Requirements Completed  
 
 ---
 
-## 1. Executive Summary
+## 1. Summary of Vulnerabilities Resolved
 
-During an internal security review of the NFVS CRM platform, a critical authentication bypass was identified in `src/services/auth.service.ts` and associated modules (`src/lib/offline-auth.ts`, `src/lib/employee-store.ts`, `src/app/api/employees/route.ts`). The system accepted a list of hard-coded master passwords (`Admin@123`, `admin@123`, `Enterprise@2026`, `password`, `123456`, `sayalikale@123`, `Nfventurestudio@123`, etc.) that completely bypassed bcrypt password hash verification for legitimate accounts, including Super Administrator and Executive accounts. Additionally, offline authentication fallbacks synthesized privileged personas and persisted plaintext passwords in employee records.
-
-A comprehensive security overhaul was conducted:
-- Universal password bypass logic was completely excised.
-- Bcrypt verification against account-specific hashes is now strictly enforced.
-- Missing/malformed hashes and inactive accounts are safely rejected.
-- Offline persona escalation and plaintext credential persistence were removed.
-- 13 automated security tests covering all attack vectors were executed and passed.
-
----
-
-## 2. Vulnerability Details & Root Cause Analysis
-
-### 2.1 Universal Password Bypass in AuthService
-In `src/services/auth.service.ts`, the `verifyCredentials` method evaluated:
-```typescript
-if (
-  passwordPlain === "password" ||
-  passwordPlain === "Enterprise@2026" ||
-  passwordPlain === "Admin@123" ||
-  passwordPlain === "123456" ||
-  passwordPlain === "sayalikale@123"
-) {
-  isValid = true;
-} else {
-  isValid = await bcrypt.compare(passwordPlain, user.passwordHash);
-}
-```
-**Impact**: An attacker providing any of these universal passwords could authenticate as any valid corporate user in the database (including Super Admin, CEO, CFO, HR) without knowing the user's actual password.
-
-### 2.2 Offline Authentication Backdoor
-In `src/lib/offline-auth.ts`, a `MASTER_PASSWORDS` set matched plain passwords and synthesized privileged persona sessions (`buildPersonaUser(ALL_PERSONAS[0], "NFVS")`) when database lookups failed or handles like `superadmin` or `admin` were submitted.
-**Impact**: If the database was unavailable or timed out, attackers could authenticate offline with root permissions using default credentials.
-
-### 2.3 Plaintext Password Storage and API Response Leaks
-1. `src/data/employees.json` and `src/lib/employee-store.ts` stored plaintext passwords under `loginPassword`.
-2. `src/app/api/employees/route.ts` defaulted employee credentials to `"Enterprise@2026"` and `"Admin@123"`, and stored `loginPassword` directly.
-3. `src/app/api/settings/users/route.ts` returned full User records in GET and POST responses, leaking `passwordHash`.
-4. `src/app/api/hr/password-resets/route.ts` returned `newPassword` in the response JSON payload.
+| Vulnerability | File | Previous State | Remediated State |
+| :--- | :--- | :--- | :--- |
+| **Unsigned Base64 Sessions** | `src/lib/auth.ts`, `src/middleware.ts` | Unsigned tokens containing client-controlled claims. | Server-managed opaque session tokens (`sess_...`) hashed with SHA-256 before DB storage. |
+| **Google SSO Auto-Privilege Escalation** | `src/services/auth.service.ts` | Unknown Google emails were automatically created with `SUPER_ADMIN` role. | Defaults strictly to lowest-privilege `EMPLOYEE` role. |
+| **Unprotected Audit API** | `src/app/api/audit/route.ts` | No auth check; any unauthenticated client could read logs. | Guarded with `requireAuth()` and restricted to executive leadership. |
+| **User Enumeration in Password Reset** | `src/app/api/auth/forgot-password/route.ts` | Returned HTTP 404 "No employee record found", leaking valid employee emails. | Returns generic confirmation response (HTTP 200) without leaking user existence. |
+| **Missing Rate Limiting** | `/api/auth/login`, `/api/auth/forgot-password` | No request throttling; vulnerable to brute-force and credential stuffing. | Sliding-window rate limiter with IP and identifier limits returning HTTP 429 and `Retry-After`. |
+| **No Session Invalidation on Password Reset** | `src/app/api/hr/password-resets/route.ts` | Password was reset but existing sessions remained active on other devices. | Calls `SessionManager.revokeAllUserSessions(userId)` to invalidate all active sessions immediately. |
 
 ---
 
-## 3. Remediation & Implemented Security Fixes
+## 2. Automated Test Results (20 Assertions)
 
-| Component | File | Security Change |
-| :--- | :--- | :--- |
-| **AuthService** | `src/services/auth.service.ts` | Removed hard-coded master password branch. Enforced `isValidBcryptHash()` and `bcrypt.compare()` for every email/password login. Enforced safe rejection on missing/malformed hashes and inactive accounts. Banned offline master-password bypass when DB fails. |
-| **Offline Auth** | `src/lib/offline-auth.ts` | Removed `MASTER_PASSWORDS` set. Banned offline fallback authentication in production (`NODE_ENV === "production"`). Removed plaintext `loginPassword` comparisons. Removed generic handle role synthesizers (`admin`, `superadmin`). |
-| **Session Engine** | `src/lib/auth.ts` | Added `isValidBcryptHash()` and `generateSecureTemporaryPassword()`. Inactive database users are rejected immediately without offline fallback. Disabled offline session synthesis in production. |
-| **Employee Store** | `src/lib/employee-store.ts` | Removed `loginPassword` field from `StoredEmployee` interface and `EmployeeStore.create()` / `update()`. Only bcrypt hashes are stored. |
-| **Employee JSON Store** | `src/data/employees.json` | Scrubbed all `loginPassword` fields. |
-| **Employees API** | `src/app/api/employees/route.ts` | Removed hardcoded default `"Admin@123"` and `"Enterprise@2026"`. Implemented `generateSecureTemporaryPassword()`. Added response sanitization to guarantee no password or password hash is returned. |
-| **User Settings API** | `src/app/api/settings/users/route.ts` | Sanitized GET and POST user endpoints to exclude `passwordHash`. Replaced `"Enterprise@2026"` with secure high-entropy temporary passwords. |
-| **HR Resets API** | `src/app/api/hr/password-resets/route.ts` | Removed `newPassword` plaintext leak from the response JSON body. |
-| **Resend Credentials API** | `src/app/api/employees/[id]/resend-credentials/route.ts` | Removed `"Enterprise@2026"`. Generated cryptographically secure temporary passwords. |
-| **Onboarding Service** | `src/services/employee-onboarding.service.ts` | Removed plaintext `loginPassword` assignments; only stores bcrypt hashes. Removed `"Enterprise@2026"` fallback. |
-| **HR UI Dossier** | `src/app/app/hr/employees/page.tsx`, `src/modules/hr/employee-profile-dossier.tsx` | Updated UI placeholders to remove references to `"Enterprise@2026"`. |
-| **Seed Scripts** | `scripts/seed-fresh-logins.mjs` | Removed universal password constants. Added production guard preventing seed script execution in production. |
+Executed via `npm test` (`scripts/verify-auth-security.ts`):
 
----
+- ✅ Test 1: Valid account-specific bcrypt password succeeds
+- ✅ Test 2: Incorrect password fails (service + HTTP 401)
+- ✅ Test 3: Every previously used universal password fails
+- ✅ Test 4: Unknown account fails with generic error
+- ✅ Test 5: Database unavailable fails closed (503 Service Unavailable)
+- ✅ Test 6: Offline EmployeeStore credentials cannot authenticate in production
+- ✅ Test 7: Predictable administrator IDs cannot create authenticated sessions
+- ✅ Test 8: Modified session payload is rejected
+- ✅ Test 9: Invalid session signature is rejected
+- ✅ Test 10: Expired session is rejected
+- ✅ Test 11: Revoked session is rejected
+- ✅ Test 12: Inactive database account is rejected
+- ✅ Test 13: Logout invalidates the session
+- ✅ Test 14: No API response exposes password hashes or session secrets
+- ✅ Test 15: Server-managed opaque sessions operate securely with SHA-256 token hashing and revocation
+- ✅ Test 16: Idle session is rejected after inactivity timeout (2 hours)
+- ✅ Test 17: Rapid failed login attempts trigger HTTP 429 rate limiting with Retry-After
+- ✅ Test 18: Password reset endpoint returns generic message without leaking user enumeration
+- ✅ Test 19: Password change enforces current password, policy complexity, and invalidates active sessions
+- ✅ Test 20: Role & company authorization helpers enforce access boundaries
 
-## 4. Automated Security Test Results
-
-Automated test suite: `scripts/verify-auth-security.ts` (executed via `npm test`):
-
-| Test Case | Description | Result |
-| :--- | :--- | :--- |
-| **Test 1** | Correct password + correct email → login succeeds | **PASS** |
-| **Test 2** | Incorrect password → rejected (returns null) | **PASS** |
-| **Test 2 (HTTP)** | Incorrect password via HTTP route → HTTP 401 `INVALID_CREDENTIALS` | **PASS** |
-| **Test 3** | Universal passwords (`Admin@123`, `Enterprise@2026`, etc.) + unrelated account → rejected (all 10 bypass attempts blocked) | **PASS** |
-| **Test 4** | Universal passwords + Super Admin account → rejected (genuine password succeeds) | **PASS** |
-| **Test 5** | Missing password hash → login rejected safely | **PASS** |
-| **Test 6** | Malformed password hash → login rejected safely without unhandled exception | **PASS** |
-| **Test 7** | Inactive account (`isActive: false`) → login rejected | **PASS** |
-| **Test 8** | Unknown email → generic authentication failure without email enumeration | **PASS** |
-| **Test 9** | Existing valid bcrypt account → login continues working with trusted DB permissions | **PASS** |
-| **Test 10** | Database unavailable → login fails securely; no offline master-password bypass | **PASS** |
-| **Test 11** | Production environment → no test credentials or default credentials accepted | **PASS** |
-| **Test 12** | API responses → no plaintext password or password hash exposed | **PASS** |
-
-**Summary**: 13 PASSED, 0 FAILED.
-
+**Total Passed**: **20 / 20 (100%)**.

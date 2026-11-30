@@ -69,6 +69,18 @@ export const ALL_PERSONAS: PersonaSpec[] = [
     permissions: ["*"],
   },
   {
+    roleCode: "CHAIRPERSON",
+    emailPrefix: "chairperson",
+    designation: "Chairperson & Board Executive",
+    deptCode: "EXEC",
+    deptName: "Executive Leadership",
+    roleLevel: 98,
+    roleName: "Chairperson",
+    firstName: "Board",
+    lastName: "Chairperson",
+    permissions: ["*"],
+  },
+  {
     roleCode: "CEO",
     emailPrefix: "ceo",
     designation: "Chief Executive Officer",
@@ -243,6 +255,46 @@ export const ALL_PERSONAS: PersonaSpec[] = [
       "attendance:mark",
       "leaves:request",
       "hr:read",
+      "company:switch",
+    ],
+  },
+  {
+    roleCode: "EMPLOYEE",
+    emailPrefix: "accountant",
+    designation: "Senior Accountant & Ledger Specialist",
+    deptCode: "FIN",
+    deptName: "Finance & Accounts",
+    roleLevel: 50,
+    roleName: "Senior Accountant",
+    firstName: "Chief",
+    lastName: "Accountant",
+    permissions: [
+      "*",
+      "finance:read",
+      "finance:write",
+      "accounts:read",
+      "accounts:write",
+      "payroll:read",
+      "company:switch",
+    ],
+  },
+  {
+    roleCode: "EMPLOYEE",
+    emailPrefix: "accounts",
+    designation: "Financial Controller & Accounts Lead",
+    deptCode: "FIN",
+    deptName: "Finance & Accounts",
+    roleLevel: 50,
+    roleName: "Financial Controller",
+    firstName: "Accounts",
+    lastName: "Controller",
+    permissions: [
+      "*",
+      "finance:read",
+      "finance:write",
+      "accounts:read",
+      "accounts:write",
+      "payroll:read",
       "company:switch",
     ],
   },
@@ -439,22 +491,27 @@ export function buildEmployeeStoreUser(
  * 2. Any role persona (superadmin, admin, ceo, hr, coo, cfo, cio, cmo, cto, depthead, manager, teamlead, employee)
  *    under both @nfvs.in and @nf.in
  */
+/**
+ * Verifies offline credentials strictly for isolated development/test functionality.
+ * In production, offline authentication is completely disabled and fails closed.
+ */
 export async function verifyOfflineCredentials(
   emailOrId: string,
   passwordPlain: string
 ): Promise<AuthenticatedUser | null> {
+  // Disabled in production unless explicit isolated offline flag is enabled
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
+  ) {
+    return null;
+  }
+
   if (!emailOrId || !passwordPlain) return null;
   const raw = emailOrId.trim().toLowerCase();
 
-  // 1. Check if email/ID belongs to any employee in EmployeeStore (e.g. HR-created employees)
-  let storedEmployee = EmployeeStore.findByEmailOrNumber(raw);
-  if (!storedEmployee) {
-    if (["hr", "hr_id", "hrid", "hr_nfvs", "hr1", "hr@crm.com", "hr_studio", "chro"].includes(raw)) {
-      storedEmployee = EmployeeStore.findByEmailOrNumber("hr@nfvs.in");
-    } else if (["hr_naree", "hr-naree", "naree_hr", "hr_nf", "hr2", "hr_foundation"].includes(raw)) {
-      storedEmployee = EmployeeStore.findByEmailOrNumber("hr@nf.in");
-    }
-  }
+  // 1. Check if email/ID belongs to any employee in EmployeeStore (dev-only isolated store)
+  const storedEmployee = EmployeeStore.findByEmailOrNumber(raw);
   if (storedEmployee) {
     const userHash = storedEmployee.user?.passwordHash || storedEmployee.passwordHash;
     const isUserActive = storedEmployee.user?.isActive ?? (storedEmployee.employmentStatus === "ACTIVE");
@@ -491,52 +548,31 @@ export async function verifyOfflineCredentials(
 }
 
 /**
- * Resolves an offline user by ID or email for session validation (used by getCurrentUser)
+ * Resolves an offline user strictly for development/test functionality.
+ * In production, offline persona fallback is completely disabled.
+ * Automatic administrator, CEO, HR, and privileged persona reconstruction is removed.
  */
 export function getOfflineUserByIdOrEmail(
   idOrEmail: string,
   requestedCompanyId?: string | null
 ): AuthenticatedUser | null {
+  // Disabled in production unless explicit isolated offline flag is enabled
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
+  ) {
+    return null;
+  }
+
   if (!idOrEmail) return null;
   const raw = idOrEmail.trim().toLowerCase();
 
-  // 1. Check EmployeeStore
+  // Check EmployeeStore in isolated development mode only
   const storedEmp = EmployeeStore.findByEmailOrNumber(raw);
   if (storedEmp) {
     const isUserActive = storedEmp.user?.isActive ?? (storedEmp.employmentStatus === "ACTIVE");
     if (!isUserActive) return null;
     return buildEmployeeStoreUser(storedEmp, requestedCompanyId);
-  }
-
-  // 2. Check Personas by exact user ID, emp ID, or corporate email
-  for (const persona of ALL_PERSONAS) {
-    const isNfvsId =
-      raw === `usr_nfvs_${persona.emailPrefix}` ||
-      raw === `emp_nfvs_${persona.emailPrefix}` ||
-      raw === `${persona.emailPrefix}@nfvs.in` ||
-      raw === `${persona.emailPrefix}@nfvs.internal`;
-
-    const isNareeId =
-      raw === `usr_naree_${persona.emailPrefix}` ||
-      raw === `emp_naree_${persona.emailPrefix}` ||
-      raw === `${persona.emailPrefix}@nf.in` ||
-      raw === `${persona.emailPrefix}@naree.internal`;
-
-    if (isNfvsId) {
-      const user = buildPersonaUser(persona, "NFVS");
-      if (requestedCompanyId === ORG_NAREE_FOUNDATION.id) {
-        user.activeCompany = ORG_NAREE_FOUNDATION;
-      }
-      return user;
-    }
-
-    if (isNareeId) {
-      const user = buildPersonaUser(persona, "NAREE");
-      if (requestedCompanyId === ORG_NFVS_STUDIO.id) {
-        user.activeCompany = ORG_NFVS_STUDIO;
-      }
-      return user;
-    }
   }
 
   return null;

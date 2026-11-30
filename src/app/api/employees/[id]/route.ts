@@ -178,6 +178,12 @@ export async function PATCH(
       return errorResponse("Employee not found", "NOT_FOUND", 404);
     }
 
+    // Block 2: Multi-company tenant scoping (cross-company mutation prevented)
+    const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && previous.organizationId && userOrgId && previous.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: You cannot modify employee records of another company", "FORBIDDEN", 403);
+    }
+
     let newEmail = previous.email;
     if (body.email && typeof body.email === "string" && body.email.trim()) {
       const cleanEmail = body.email.trim().toLowerCase();
@@ -317,6 +323,12 @@ export async function DELETE(
 
     if (!employee) {
       return errorResponse("Employee not found", "NOT_FOUND", 404);
+    }
+
+    // Block 2: Multi-company tenant scoping (cross-company deletion prevented)
+    const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && employee.organizationId && userOrgId && employee.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: You cannot delete employee records of another company", "FORBIDDEN", 403);
     }
 
     // Prevent deleting oneself

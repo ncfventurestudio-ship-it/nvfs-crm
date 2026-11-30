@@ -53,6 +53,20 @@ export async function DELETE(
       return errorResponse("Forbidden: Only executive leadership can delete client accounts", "FORBIDDEN", 403);
     }
 
+    const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
+    const existing = await db.client.findUnique({
+      where: { id },
+      select: { id: true, organizationId: true, name: true },
+    });
+
+    if (!existing) {
+      return errorResponse("Client not found", "NOT_FOUND", 404);
+    }
+
+    if (user.roleCode !== "SUPER_ADMIN" && existing.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: You cannot delete a client belonging to another organization", "FORBIDDEN", 403);
+    }
+
     await db.client.delete({ where: { id } });
     return successResponse({ deleted: true, id });
   } catch (error: any) {

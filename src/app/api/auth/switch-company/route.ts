@@ -5,7 +5,7 @@ import { invalidateOverviewDashboardCache } from "@/services/overview-dashboard.
 import { invalidateCeoDashboardCache } from "@/services/ceo-dashboard.service";
 import { AuditService } from "@/services/audit.service";
 import { errorResponse, successResponse } from "@/lib/api-response";
-import { db } from "@/lib/db";
+import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,12 +25,14 @@ export async function POST(req: NextRequest) {
 
     // Verify company exists
     let targetCompany: any = null;
-    try {
-      targetCompany = await db.organization.findUnique({
-        where: { id: companyId },
-      });
-    } catch (dbErr: any) {
-      console.warn("[Switch Company] DB connection warning, using memory fallback:", dbErr.message);
+    if (!isDbCircuitOpen()) {
+      try {
+        targetCompany = await db.organization.findUnique({
+          where: { id: companyId },
+        });
+      } catch (dbErr: any) {
+        recordDbFailure(dbErr);
+      }
     }
 
     if (!targetCompany) {
@@ -83,14 +85,16 @@ export async function POST(req: NextRequest) {
     invalidateCeoDashboardCache();
 
     // Set active company cookie (lax, httpOnly, 7 days)
-    const cookieStore = await cookies();
-    cookieStore.set(ACTIVE_COMPANY_COOKIE_NAME, companyId, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60,
-      path: "/",
-    });
+    try {
+      const cookieStore = await cookies();
+      cookieStore.set(ACTIVE_COMPANY_COOKIE_NAME, companyId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 7 * 24 * 60 * 60,
+        path: "/",
+      });
+    } catch {}
 
     // Audit log company switch event
     await AuditService.logMutation({

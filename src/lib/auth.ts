@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { db } from "./db";
+import { db, isDbCircuitOpen, recordDbFailure } from "./db";
 import {
   AuthenticatedUser,
   SystemRoleCode,
@@ -10,6 +10,7 @@ import {
   UserCompanyMembershipSummary,
 } from "@/types";
 import { getOfflineUserByIdOrEmail } from "@/lib/offline-auth";
+
 
 export const SESSION_COOKIE_NAME = "nfvs_session";
 export const ACTIVE_COMPANY_COOKIE_NAME = "nfvs_active_company";
@@ -36,44 +37,27 @@ export function generateSecureTemporaryPassword(): string {
   return `Nfvs@${randomSuffix}!`;
 }
 
-export interface SessionPayload {
-  userId: string;
-  email: string;
-  roleCode: SystemRoleCode;
-  activeCompanyId?: string;
-  companyId?: string;
-  organizationId?: string;
-  expiresAt: number;
-}
+import {
+  SessionPayload,
+  createSignedSessionToken,
+  verifySessionToken,
+} from "./session-token";
+import { revokeSession, revokeUserSessions, isSessionRevoked, clearRevocationRegistry } from "./session-revocation";
+import { SessionManager } from "./session-manager";
 
-export function createSessionToken(user: {
-  id: string;
-  email: string;
-  roleCode: SystemRoleCode;
-  activeCompanyId?: string;
-}): string {
-  const payload: SessionPayload = {
-    userId: user.id,
-    email: user.email,
-    roleCode: user.roleCode,
-    activeCompanyId: user.activeCompanyId,
-    expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
-  };
-  return Buffer.from(JSON.stringify(payload)).toString("base64");
-}
+export type { SessionPayload };
+export {
+  createSignedSessionToken,
+  verifySessionToken,
+  revokeSession,
+  revokeUserSessions,
+  clearRevocationRegistry,
+  SessionManager,
+};
 
-export function parseSessionToken(token: string): SessionPayload | null {
-  try {
-    const json = Buffer.from(token, "base64").toString("utf-8");
-    const payload = JSON.parse(json) as SessionPayload;
-    if (!payload.userId || !payload.expiresAt || payload.expiresAt < Date.now()) {
-      return null;
-    }
-    return payload;
-  } catch {
-    return null;
-  }
-}
+// Aliases for backward compatibility
+export const createSessionToken = createSignedSessionToken;
+export const parseSessionToken = verifySessionToken;
 
 import { cache } from "react";
 
@@ -97,21 +81,48 @@ export function invalidateUserSessionCache(userId?: string) {
   }
 }
 
+let mockCurrentUserForTesting: AuthenticatedUser | null = null;
+
+export function setMockCurrentUser(user: AuthenticatedUser | null) {
+  mockCurrentUserForTesting = user;
+}
+
 export const getCurrentUser = cache(async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (process.env.NODE_ENV !== "production" && mockCurrentUserForTesting) {
+      return mockCurrentUserForTesting;
+    }
+
+    let cookieStore: any = null;
+    try {
+      cookieStore = await cookies();
+    } catch {
+      return null;
+    }
+    const token = cookieStore?.get(SESSION_COOKIE_NAME)?.value;
     if (!token) return null;
 
-    const payload = parseSessionToken(token);
-    if (!payload) return null;
+    let userId: string;
+    let activeCompanyId: string | null = null;
+
+    if (token.startsWith("sess_")) {
+      const session = await SessionManager.validateSession(token);
+      if (!session) return null;
+      userId = session.userId;
+      activeCompanyId = session.activeCompanyId || null;
+    } else {
+      const payload = parseSessionToken(token);
+      if (!payload) return null;
+      userId = payload.userId;
+      activeCompanyId = payload.activeCompanyId || null;
+    }
 
     const requestedCompanyId =
-      cookieStore.get(ACTIVE_COMPANY_COOKIE_NAME)?.value || payload.activeCompanyId || null;
+      cookieStore.get(ACTIVE_COMPANY_COOKIE_NAME)?.value || activeCompanyId || null;
 
     // Check in-memory cache first
-    const cacheKey = `${payload.userId}:${requestedCompanyId || "default"}`;
-    const cached = userSessionMemoryCache.get(payload.userId);
+    const cacheKey = `${userId}:${requestedCompanyId || "default"}`;
+    const cached = userSessionMemoryCache.get(userId);
     const now = Date.now();
     if (cached && cached.companyKey === cacheKey && now - cached.cachedAt < CACHE_TTL_MS) {
       return cached.user;
@@ -124,21 +135,24 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     }
 
     const loadPromise = (async () => {
+      if (isDbCircuitOpen()) {
+        const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
+        if (offlineUser && offlineUser.isActive) {
+          userSessionMemoryCache.set(userId, {
+            user: offlineUser,
+            cachedAt: now,
+            companyKey: cacheKey,
+          });
+          return offlineUser;
+        }
+        return null;
+      }
+
       try {
-        // Load user with roles and memberships
-        const user = await db.user.findUnique({
-          where: { id: payload.userId },
-      include: {
-        role: {
+        // Load user with roles and memberships with fast timeout
+        const dbLookup = db.user.findUnique({
+          where: { id: userId },
           include: {
-            rolePermissions: {
-              include: { permission: true },
-            },
-          },
-        },
-        memberships: {
-          include: {
-            organization: true,
             role: {
               include: {
                 rolePermissions: {
@@ -146,38 +160,53 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
                 },
               },
             },
+            memberships: {
+              include: {
+                organization: true,
+                role: {
+                  include: {
+                    rolePermissions: {
+                      include: { permission: true },
+                    },
+                  },
+                },
+              },
+            },
+            employee: {
+              include: {
+                department: true,
+                team: true,
+                organization: true,
+              },
+            },
           },
-        },
-        employee: {
-          include: {
-            department: true,
-            team: true,
-            organization: true,
-          },
-        },
-      },
-    });
+        });
+        const user = await Promise.race([
+          dbLookup,
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Database operation timed out")), 200)),
+        ]);
 
     if (!user || !user.isActive) {
-      userSessionMemoryCache.delete(payload.userId);
-      // Inactive database accounts must remain strictly rejected with no fallbacks
-      if (user && !user.isActive) {
-        return null;
+      const isIsolatedDevAllowed =
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
+        (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
+
+      if (isIsolatedDevAllowed && !user) {
+        const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
+
+        if (offlineUser && offlineUser.isActive) {
+          userSessionMemoryCache.set(userId, {
+            user: offlineUser,
+            cachedAt: now,
+            companyKey: cacheKey,
+          });
+          return offlineUser;
+        }
       }
 
-      const offlineUser =
-        getOfflineUserByIdOrEmail(payload.userId, requestedCompanyId || payload.activeCompanyId) ||
-        getOfflineUserByIdOrEmail(payload.email, requestedCompanyId || payload.activeCompanyId);
-
-      if (offlineUser && offlineUser.isActive) {
-        userSessionMemoryCache.set(payload.userId, {
-          user: offlineUser,
-          cachedAt: now,
-          companyKey: cacheKey,
-        });
-        return offlineUser;
-      }
-
+      userSessionMemoryCache.delete(userId);
+      revokeUserSessions(userId);
+      await SessionManager.revokeAllUserSessions(userId);
       return null;
     }
 
@@ -384,7 +413,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       permissions: activePermissions,
     };
 
-        userSessionMemoryCache.set(payload.userId, {
+        userSessionMemoryCache.set(userId, {
           user: authenticatedUser,
           cachedAt: now,
           companyKey: cacheKey,
@@ -392,21 +421,23 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 
         return authenticatedUser;
       } catch (err: any) {
-        console.warn("[Auth Warning] DB query failed in getCurrentUser:", err?.message);
+        recordDbFailure(err);
+        const isIsolatedDevAllowed =
+          process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
+          (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
 
-        const offlineUser =
-          getOfflineUserByIdOrEmail(payload.userId, requestedCompanyId || payload.activeCompanyId) ||
-          getOfflineUserByIdOrEmail(payload.email, requestedCompanyId || payload.activeCompanyId);
+        if (isIsolatedDevAllowed) {
+          const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
 
-        if (offlineUser && offlineUser.isActive) {
-          userSessionMemoryCache.set(payload.userId, {
-            user: offlineUser,
-            cachedAt: now,
-            companyKey: cacheKey,
-          });
-          return offlineUser;
+          if (offlineUser && offlineUser.isActive) {
+            userSessionMemoryCache.set(userId, {
+              user: offlineUser,
+              cachedAt: now,
+              companyKey: cacheKey,
+            });
+            return offlineUser;
+          }
         }
-
         return null;
       } finally {
         inFlightUserPromises.delete(cacheKey);
@@ -420,3 +451,53 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     return null;
   }
 });
+
+/**
+ * Centralized Server Authorization Helpers
+ */
+
+/**
+ * Ensures request is authenticated and account is active.
+ * Throws an UNAUTHORIZED error if no active session exists.
+ */
+export async function requireAuth(): Promise<AuthenticatedUser> {
+  const user = await getCurrentUser();
+  if (!user || !user.isActive) {
+    throw new Error("UNAUTHORIZED: Active session required.");
+  }
+  return user;
+}
+
+/**
+ * Ensures user possesses at least one of the specified roles.
+ * Super Admin always evaluates to allowed.
+ */
+export async function requireRole(allowedRoles: SystemRoleCode[]): Promise<AuthenticatedUser> {
+  const user = await requireAuth();
+  if (user.roleCode === "SUPER_ADMIN") {
+    return user;
+  }
+  if (!allowedRoles.includes(user.roleCode)) {
+    throw new Error(`FORBIDDEN: Requires one of [${allowedRoles.join(", ")}] roles.`);
+  }
+  return user;
+}
+
+/**
+ * Ensures user has access to the specified company.
+ * Super Admin has global access.
+ */
+export async function requireCompanyAccess(companyId: string): Promise<AuthenticatedUser> {
+  const user = await requireAuth();
+  if (user.roleCode === "SUPER_ADMIN") {
+    return user;
+  }
+  const hasMembership = user.memberships.some((m) => m.companyId === companyId);
+  const isEmployeeOf = user.employee?.organizationId === companyId;
+  const isActiveCompany = user.activeCompany?.id === companyId;
+
+  if (!hasMembership && !isEmployeeOf && !isActiveCompany) {
+    throw new Error(`FORBIDDEN: Access denied for organization [${companyId}].`);
+  }
+  return user;
+}

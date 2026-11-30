@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, generateSecureTemporaryPassword } from "@/lib/auth";
+import { getCurrentUser, generateSecureTemporaryPassword, invalidateUserSessionCache, revokeUserSessions, SessionManager } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { AuditService } from "@/services/audit.service";
@@ -62,6 +62,12 @@ export async function POST(req: NextRequest) {
         data: { isActive: typeof isActive === "boolean" ? isActive : !targetUser.isActive },
       });
 
+      if (!updated.isActive) {
+        revokeUserSessions(userId);
+        invalidateUserSessionCache(userId);
+        await SessionManager.revokeAllUserSessions(userId).catch(() => {});
+      }
+
       await AuditService.logMutation({
         action: "USER_STATUS_UPDATED",
         entity: "User",
@@ -77,11 +83,29 @@ export async function POST(req: NextRequest) {
       const targetUser = await db.user.findUnique({ where: { id: userId }, include: { role: true } });
       if (!targetUser) return errorResponse("User not found", "NOT_FOUND", 404);
 
+      const targetRole = await db.role.findUnique({ where: { id: roleId } });
+      if (!targetRole) return errorResponse("Role not found", "NOT_FOUND", 404);
+
+      // Prevent privilege escalation: Only Super Admin can assign Super Admin role
+      if (targetRole.code === "SUPER_ADMIN" && actor.roleCode !== "SUPER_ADMIN") {
+        return errorResponse("Forbidden: Only Super Administrators can assign the Super Administrator role", "FORBIDDEN", 403);
+      }
+
+      // Non-Super Admin cannot modify Super Admin accounts
+      if (targetUser.role?.code === "SUPER_ADMIN" && actor.roleCode !== "SUPER_ADMIN") {
+        return errorResponse("Forbidden: Only Super Administrators can modify Super Administrator accounts", "FORBIDDEN", 403);
+      }
+
       const updated = await db.user.update({
         where: { id: userId },
         data: { roleId },
         include: { role: true },
       });
+
+      // Invalidate active sessions immediately upon role change
+      revokeUserSessions(userId);
+      invalidateUserSessionCache(userId);
+      await SessionManager.revokeAllUserSessions(userId).catch(() => {});
 
       await AuditService.logMutation({
         action: "USER_ROLE_UPDATED",

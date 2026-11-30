@@ -250,9 +250,28 @@ model User {
   aiUsageLogs         AIUsageLog[]
   memberships         UserCompanyMembership[]
   userSettings        UserSetting[]
+  sessions            Session[]
 
   @@index([email])
   @@index([roleId])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  sessionTokenHash String    @unique
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeCompanyId  String?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastActiveAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([sessionTokenHash])
+  @@index([expiresAt])
 }
 
 // ==========================================

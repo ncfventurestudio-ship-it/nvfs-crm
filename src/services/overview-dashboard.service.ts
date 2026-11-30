@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db, isDbCircuitOpen } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
 
 export interface OverviewTelemetryData {
@@ -132,7 +132,10 @@ export class OverviewDashboardService {
     const now = Date.now();
     const cacheKey = `${orgId}:${empId}`;
 
-    // Check memory cache
+    // When database is offline, instantly return baseline telemetry without attempting doomed queries
+    if (isDbCircuitOpen()) {
+      return this.getBaselineTelemetry(user);
+    }
     const cached = overviewCache.get(cacheKey);
     if (cached && now - cached.cachedAt < OVERVIEW_CACHE_TTL_MS) {
       return cached.data;

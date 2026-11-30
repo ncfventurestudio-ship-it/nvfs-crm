@@ -62,7 +62,7 @@ export function CeoUpcomingEvents({ events }: CeoUpcomingEventsProps) {
         <div className="space-y-2.5">
           {events.slice(0, 6).map((ev) => {
             const badge = getTypeBadge(ev.type);
-            const dateObj = new Date(ev.date);
+            const dateObj = new Date(ev.date || (ev as any).startDate || Date.now());
 
             return (
               <div
@@ -91,7 +91,7 @@ export function CeoUpcomingEvents({ events }: CeoUpcomingEventsProps) {
                 </div>
 
                 <Link
-                  href={ev.href}
+                  href={ev.href || "/app/calendar"}
                   className="rounded bg-slate-800 p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />

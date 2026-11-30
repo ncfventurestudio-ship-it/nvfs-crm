@@ -7,8 +7,9 @@
     "build": "prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx tsx scripts/verify-auth-security.ts",
-    "test:security": "npx tsx scripts/verify-auth-security.ts"
+    "test": "npx tsx scripts/verify-auth-security.ts && npx tsx scripts/verify-rbac-matrix.ts",
+    "test:security": "npx tsx scripts/verify-auth-security.ts",
+    "test:rbac": "npx tsx scripts/verify-rbac-matrix.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",

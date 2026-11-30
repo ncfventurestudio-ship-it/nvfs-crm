@@ -75,6 +75,12 @@ export async function DELETE(
     const task = await db.task.findUnique({ where: { id } });
     if (!task) return errorResponse("Task not found", "NOT_FOUND", 404);
 
+    // Block 2: Multi-company tenant scoping (cross-company deletion prevented)
+    const userOrgId = user.activeCompany?.id || user.employee.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && task.organizationId && userOrgId && task.organizationId !== userOrgId) {
+      return errorResponse("Forbidden: You cannot delete tasks belonging to another company", "FORBIDDEN", 403);
+    }
+
     const isCreator = task.creatorId === user.employee.id;
     const isExec = TaskService.isExecutive(user);
     if (!isCreator && !isExec) {

@@ -123,7 +123,7 @@ export function CeoLegalCompliance({ overview }: CeoLegalComplianceProps) {
                   {overview.attentionItems.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="py-3 px-4 font-semibold text-white truncate max-w-[200px]">
-                        <Link href={item.href} className="hover:text-blue-400 hover:underline">
+                        <Link href={item.href || "/app/legal"} className="hover:text-blue-400 hover:underline">
                           {item.item}
                         </Link>
                       </td>
@@ -152,7 +152,7 @@ export function CeoLegalCompliance({ overview }: CeoLegalComplianceProps) {
                       </td>
                       <td className="py-3 px-4 text-right">
                         <Link
-                          href={item.href}
+                          href={item.href || "/app/legal"}
                           className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
                         >
                           Inspect <ExternalLink className="h-2.5 w-2.5" />

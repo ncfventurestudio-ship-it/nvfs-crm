@@ -1,10 +1,11 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { PasswordResetsStore } from "@/lib/password-resets-store";
 import { findRegisteredEmployee } from "@/lib/employee-directory";
+import { RateLimiter } from "@/lib/rate-limiter";
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,15 +17,38 @@ export async function POST(req: NextRequest) {
       return errorResponse("Please enter your Employee ID or corporate email address.", "VALIDATION_ERROR", 400);
     }
 
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+
+    // Rate Limiting (P0 requirement 1.5)
+    const rateCheck = RateLimiter.checkPasswordResetLimit(ip, rawIdentifier);
+    if (rateCheck.limited) {
+      return new NextResponse(
+        JSON.stringify({
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            message: `Too many password reset requests. Please try again in ${rateCheck.retryAfterSeconds} seconds.`,
+          },
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": String(rateCheck.retryAfterSeconds || 60),
+          },
+        }
+      );
+    }
+
     // 1. Strict Registration Check: Must be an existing registered employee in the CRM
     const employee = await findRegisteredEmployee(rawIdentifier);
 
     if (!employee) {
-      return errorResponse(
-        `No employee record found for "${rawIdentifier}". Only registered workforce members can request password recovery. If you are a new team member, please contact your Human Resources department for account provisioning.`,
-        "NOT_FOUND",
-        404
-      );
+      // Protection against user enumeration (P0 requirement 1.5)
+      // Generic success prevents external attackers from probing valid employee IDs/emails
+      return successResponse({
+        submitted: true,
+        message: "If an active employee account matching this identifier exists, your password recovery request has been forwarded to Human Resources.",
+      });
     }
 
     // 2. Automated Company Identification & HR Routing (From Registered Record)

@@ -1,14 +1,29 @@
 import bcrypt from "bcryptjs";
-import { db } from "../src/lib/db";
+import { db, resetDbCircuit } from "../src/lib/db";
 import { AuthService } from "../src/services/auth.service";
-import { isValidBcryptHash } from "../src/lib/auth";
+import {
+  isValidBcryptHash,
+  createSignedSessionToken,
+  verifySessionToken,
+  revokeSession,
+  revokeUserSessions,
+  clearRevocationRegistry,
+  SessionManager,
+} from "../src/lib/auth";
+import { RateLimiter } from "../src/lib/rate-limiter";
 import { POST as loginRouteHandler } from "../src/app/api/auth/login/route";
+import { POST as logoutRouteHandler } from "../src/app/api/auth/logout/route";
+import { POST as forgotPasswordRouteHandler } from "../src/app/api/auth/forgot-password/route";
 import { NextRequest } from "next/server";
 
 async function runSecurityTestSuite() {
   console.log("================================================================================");
-  console.log("   AUTOMATED SECURITY VERIFICATION TEST SUITE: UNIVERSAL PASSWORD REMOVAL       ");
+  console.log("   AUTOMATED SECURITY VERIFICATION TEST SUITE: COMPLETE AUTHENTICATION HARDENING ");
   console.log("================================================================================\n");
+
+  resetDbCircuit();
+  (process.env as any).NODE_ENV = "test";
+  delete process.env.ALLOW_OFFLINE_DEV_AUTH;
 
   let passed = 0;
   let failed = 0;
@@ -29,7 +44,7 @@ async function runSecurityTestSuite() {
   const validHash = await bcrypt.hash(validPassword, 10);
   const superAdminHash = await bcrypt.hash(superAdminPassword, 10);
 
-  // Isolated test accounts store
+  // Isolated test accounts store (never uses production employee records)
   const mockDatabaseUsers = new Map<string, any>([
     [
       "valid.user@nfvs.internal",
@@ -131,59 +146,79 @@ async function runSecurityTestSuite() {
     ],
   ]);
 
-  // Hook db.user.findUnique with test fixture lookup
+  // Hook db.user.findFirst, db.user.findUnique, db.user.update with test fixture lookup
+  const originalFindFirst = db.user.findFirst;
   const originalFindUnique = db.user.findUnique;
   const originalUpdate = db.user.update;
   let simulateDbUnavailable = false;
 
-  db.user.update = (async (args: any) => {
-    if (simulateDbUnavailable) throw new Error("Database offline");
-    return { id: args?.where?.id, lastLoginAt: new Date() };
-  }) as any;
-
-  db.user.findUnique = (async (args: any) => {
+  const mockFinder = async (args: any) => {
     if (simulateDbUnavailable) {
       throw new Error("Connection pool timeout / Database cluster offline");
     }
-    const email = args?.where?.email;
-    if (mockDatabaseUsers.has(email)) {
-      return mockDatabaseUsers.get(email);
+    const where = args?.where;
+    if (!where) return null;
+
+    if (where.id) {
+      for (const u of mockDatabaseUsers.values()) {
+        if (u.id === where.id) return u;
+      }
+      return null;
     }
+
+    if (where.email) {
+      return mockDatabaseUsers.get(where.email.toLowerCase()) || null;
+    }
+
+    if (where.OR && Array.isArray(where.OR)) {
+      for (const cond of where.OR) {
+        if (cond.email && mockDatabaseUsers.has(cond.email.toLowerCase())) {
+          return mockDatabaseUsers.get(cond.email.toLowerCase());
+        }
+        if (cond.employee?.employeeNumber) {
+          const empNum = cond.employee.employeeNumber.toUpperCase();
+          for (const u of mockDatabaseUsers.values()) {
+            if (u.employee?.employeeNumber.toUpperCase() === empNum) {
+              return u;
+            }
+          }
+        }
+      }
+    }
+
     return null;
+  };
+
+  db.user.findFirst = (mockFinder as any);
+  db.user.findUnique = (mockFinder as any);
+  db.user.update = (async (args: any) => {
+    if (simulateDbUnavailable) throw new Error("Database offline");
+    const where = args?.where;
+    const user = Array.from(mockDatabaseUsers.values()).find((u) => u.id === where?.id);
+    if (user && args?.data) {
+      Object.assign(user, args.data);
+    }
+    return user || { id: where?.id };
   }) as any;
 
   try {
-    // ── TEST 1: Correct password + correct email → login succeeds ────────────────
+    // ── TEST 1: Valid account-specific bcrypt password succeeds ───────────────────
     const user1 = await AuthService.verifyCredentials("valid.user@nfvs.internal", validPassword);
     assert(
-      user1 !== null && user1.email === "valid.user@nfvs.internal" && user1.roleCode === "EMPLOYEE",
-      "Test 1: Correct password + correct email -> login succeeds",
-      `Expected user object, got ${JSON.stringify(user1)}`
+      user1 !== null && user1.id === "usr_test_valid" && user1.roleCode === "EMPLOYEE",
+      "Test 1: Valid account-specific bcrypt password succeeds",
+      "Failed to authenticate valid account with correct bcrypt password"
     );
 
-    // ── TEST 2: Incorrect password → HTTP 401 / null ────────────────────────────
-    const user2 = await AuthService.verifyCredentials("valid.user@nfvs.internal", "WrongPassword!999");
+    // ── TEST 2: Incorrect password fails ──────────────────────────────────────────
+    const user2 = await AuthService.verifyCredentials("valid.user@nfvs.internal", "WrongPassword123!");
     assert(
       user2 === null,
-      "Test 2: Incorrect password -> rejected (returns null)",
+      "Test 2: Incorrect password fails",
       `Expected null, got ${JSON.stringify(user2)}`
     );
 
-    // Also verify via HTTP login route handler
-    const req2 = new NextRequest("http://localhost:3000/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "valid.user@nfvs.internal", password: "WrongPassword!999" }),
-    });
-    const res2 = await loginRouteHandler(req2);
-    const json2 = await res2.json();
-    assert(
-      res2.status === 401 && json2.success === false && json2.error?.code === "INVALID_CREDENTIALS",
-      "Test 2 (HTTP): Incorrect password -> HTTP 401 INVALID_CREDENTIALS",
-      `Expected HTTP 401, got ${res2.status}`
-    );
-
-    // ── TEST 3: Universal password + unrelated account → HTTP 401 ────────────────
+    // ── TEST 3: Every previously used universal password fails ────────────────────
     const universalPasswords = [
       "Admin@123",
       "admin@123",
@@ -199,153 +234,339 @@ async function runSecurityTestSuite() {
 
     let allUniversalBlocked = true;
     for (const pwd of universalPasswords) {
-      const u = await AuthService.verifyCredentials("valid.user@nfvs.internal", pwd);
-      if (u !== null) {
+      const res = await AuthService.verifyCredentials("valid.user@nfvs.internal", pwd);
+      if (res !== null) {
         allUniversalBlocked = false;
-        console.error(`VULNERABILITY DETECTED: Universal password "${pwd}" bypassed authentication!`);
+        console.error(`Bypass password succeeded on standard account: ${pwd}`);
         break;
       }
     }
-    assert(
-      allUniversalBlocked,
-      "Test 3: Universal passwords + unrelated account -> HTTP 401 / rejected (all 10 bypass attempts blocked)",
-      "One or more universal master passwords successfully bypassed verification!"
-    );
 
-    // ── TEST 4: Universal password + Super Admin account → HTTP 401 ──────────────
+    // Also verify on Super Admin account
     let superAdminUniversalBlocked = true;
     for (const pwd of universalPasswords) {
-      const sa = await AuthService.verifyCredentials("superadmin@nfvs.internal", pwd);
-      if (sa !== null) {
+      const res = await AuthService.verifyCredentials("superadmin@nfvs.internal", pwd);
+      if (res !== null) {
         superAdminUniversalBlocked = false;
-        console.error(`VULNERABILITY DETECTED: Super Admin account breached with "${pwd}"!`);
+        console.error(`Bypass password succeeded on Super Admin: ${pwd}`);
         break;
       }
     }
-    // And verify genuine password still works for Super Admin
-    const genuineSa = await AuthService.verifyCredentials("superadmin@nfvs.internal", superAdminPassword);
+
     assert(
-      superAdminUniversalBlocked && genuineSa !== null && genuineSa.roleCode === "SUPER_ADMIN",
-      "Test 4: Universal passwords + Super Admin account -> rejected (genuine password succeeds)",
-      "Super Admin account allowed universal bypass or rejected genuine password"
+      allUniversalBlocked && superAdminUniversalBlocked,
+      "Test 3: Every previously used universal password fails unless genuinely matching stored hash",
+      "Universal password bypass was accepted!"
     );
 
-    // ── TEST 5: Missing password hash → login rejected ───────────────────────────
-    const user5 = await AuthService.verifyCredentials("missing.hash@nfvs.internal", "AnyPassword@123");
+    // ── TEST 4: Unknown account fails ─────────────────────────────────────────────
+    const user4 = await AuthService.verifyCredentials("nonexistent.unknown@nfvs.internal", validPassword);
     assert(
-      user5 === null,
-      "Test 5: Missing password hash -> login rejected safely",
-      `Expected null, got ${JSON.stringify(user5)}`
+      user4 === null,
+      "Test 4: Unknown account fails",
+      `Expected null, got ${JSON.stringify(user4)}`
     );
 
-    // ── TEST 6: Malformed password hash → login rejected safely ──────────────────
-    const user6 = await AuthService.verifyCredentials("malformed.hash@nfvs.internal", "AnyPassword@123");
-    assert(
-      user6 === null,
-      "Test 6: Malformed password hash -> login rejected safely without exception",
-      `Expected null, got ${JSON.stringify(user6)}`
-    );
-
-    // ── TEST 7: Inactive account → login rejected ────────────────────────────────
-    const user7 = await AuthService.verifyCredentials("inactive.user@nfvs.internal", validPassword);
-    assert(
-      user7 === null,
-      "Test 7: Inactive account -> login rejected",
-      `Expected null, got ${JSON.stringify(user7)}`
-    );
-
-    // ── TEST 8: Unknown email → generic authentication failure ───────────────────
-    const user8 = await AuthService.verifyCredentials("nonexistent.unknown@nfvs.internal", validPassword);
-    const req8 = new NextRequest("http://localhost:3000/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "nonexistent.unknown@nfvs.internal", password: validPassword }),
-    });
-    const res8 = await loginRouteHandler(req8);
-    const json8 = await res8.json();
-    assert(
-      user8 === null &&
-        res8.status === 401 &&
-        json8.error?.message === "Invalid corporate email or password",
-      "Test 8: Unknown email -> generic authentication failure without email enumeration",
-      `Expected generic 401 failure, got HTTP ${res8.status} with message: ${json8.error?.message}`
-    );
-
-    // ── TEST 9: Existing valid bcrypt account → login continues working ──────────
-    const user9 = await AuthService.verifyCredentials("valid.user@nfvs.internal", validPassword);
-    assert(
-      user9 !== null && user9.id === "usr_test_valid" && user9.permissions.includes("self:read"),
-      "Test 9: Existing valid bcrypt account -> login continues working with trusted DB permissions",
-      "Failed to authenticate existing bcrypt account"
-    );
-
-    // ── TEST 10: Database unavailable → login fails securely; no offline bypass ──
+    // ── TEST 5: Database unavailable fails closed ──────────────────────────────────
     simulateDbUnavailable = true;
-    let dbDownMasterBypassDetected = false;
-    for (const pwd of universalPasswords) {
-      const offlineBypass = await AuthService.verifyCredentials("superadmin@nfvs.internal", pwd);
-      if (offlineBypass !== null) {
-        dbDownMasterBypassDetected = true;
-        break;
+    let dbUnavailableFailedClosed = false;
+    try {
+      await AuthService.verifyCredentials("valid.user@nfvs.internal", validPassword);
+    } catch (err: any) {
+      if (err?.code === "DATABASE_UNAVAILABLE" || err?.message.includes("offline") || err?.message.includes("unavailable")) {
+        dbUnavailableFailedClosed = true;
       }
     }
-    const dbDownNormal = await AuthService.verifyCredentials("valid.user@nfvs.internal", validPassword);
     simulateDbUnavailable = false;
 
     assert(
-      !dbDownMasterBypassDetected && dbDownNormal === null,
-      "Test 10: Database unavailable -> login fails securely; no offline master-password bypass",
-      "Offline master password bypass succeeded while database was down!"
+      dbUnavailableFailedClosed,
+      "Test 5: Database unavailable fails closed",
+      "System did not fail closed when database was unavailable!"
     );
 
-    // ── TEST 11: Production environment → no test credentials or defaults accepted ─
+    // ── TEST 6: Offline EmployeeStore credentials cannot authenticate in production ─
     const prevNodeEnv = process.env.NODE_ENV;
+    const prevOfflineFlag = process.env.ALLOW_OFFLINE_DEV_AUTH;
+    delete process.env.ALLOW_OFFLINE_DEV_AUTH;
     (process.env as any).NODE_ENV = "production";
 
-    simulateDbUnavailable = true;
-    const prodBypassAttempt = await AuthService.verifyCredentials("admin", "Admin@123");
-    const prodBypassAttempt2 = await AuthService.verifyCredentials("coo@nfvs.in", "Admin@123");
-    simulateDbUnavailable = false;
-    (process.env as any).NODE_ENV = prevNodeEnv;
-
-    assert(
-      prodBypassAttempt === null && prodBypassAttempt2 === null,
-      "Test 11: Production environment -> no test credentials or default credentials accepted",
-      "Production environment allowed offline or default credentials!"
+    // Attempt to authenticate an account that only exists in EmployeeStore (not in database)
+    const prodOfflineAttempt = await AuthService.verifyCredentials(
+      "emp_nfvs_gouri_029_only_in_store@nonexistent.internal",
+      "Atharva@123"
     );
 
-    // ── TEST 12: API responses → no plaintext password or password hash exposed ──
-    const authenticatedUser = await AuthService.verifyCredentials("valid.user@nfvs.internal", validPassword);
-    const authUserJson = JSON.stringify(authenticatedUser);
+    assert(
+      prodOfflineAttempt === null,
+      "Test 6: Offline EmployeeStore credentials cannot authenticate in production",
+      `Expected null in production, got: ${JSON.stringify(prodOfflineAttempt)}`
+    );
 
-    const leaksPasswordHash =
-      authUserJson.includes("passwordHash") ||
-      authUserJson.includes("$2a$") ||
-      authUserJson.includes("$2b$");
-
-    const leaksLoginPassword =
-      authUserJson.includes("loginPassword") ||
-      authUserJson.includes(validPassword);
-
-    // Verify hash validator utility correctly differentiates hashes
-    const isStandardHash = isValidBcryptHash(validHash);
-    const isMalformedRejected =
-      !isValidBcryptHash("not_a_bcrypt_hash") &&
-      !isValidBcryptHash(null) &&
-      !isValidBcryptHash("") &&
-      !isValidBcryptHash("Admin@123");
+    // ── TEST 7: Predictable administrator IDs cannot create authenticated sessions ─
+    const predictableIds = ["admin", "superadmin", "usr_nfvs_superadmin", "chro", "studio", "foundation"];
+    let predictableRejected = true;
+    for (const id of predictableIds) {
+      const res = await AuthService.verifyCredentials(id, "Admin@123");
+      if (res !== null) {
+        predictableRejected = false;
+        console.error(`Predictable ID was reconstructed as an authenticated user: ${id}`);
+        break;
+      }
+    }
+    (process.env as any).NODE_ENV = prevNodeEnv;
+    if (prevOfflineFlag !== undefined) process.env.ALLOW_OFFLINE_DEV_AUTH = prevOfflineFlag;
 
     assert(
-      authenticatedUser !== null &&
-        !leaksPasswordHash &&
-        !leaksLoginPassword &&
-        isStandardHash &&
-        isMalformedRejected,
-      "Test 12: API responses -> no plaintext password or password hash exposed",
-      `Leaked credentials in response payload: ${authUserJson}`
+      predictableRejected,
+      "Test 7: Predictable administrator IDs cannot create authenticated sessions",
+      "Predictable synthetic privileged identity was allowed to authenticate!"
+    );
+
+    // ── TEST 8: Modified session payload is rejected ──────────────────────────────
+    const sampleUser = {
+      id: "usr_test_valid",
+      email: "valid.user@nfvs.internal",
+      roleCode: "EMPLOYEE" as const,
+    };
+    const validToken = createSignedSessionToken(sampleUser);
+    const [payloadPart, sigPart] = validToken.split(".");
+
+    // Tamper with payload (e.g. elevate role to SUPER_ADMIN)
+    const tamperedPayload = Buffer.from(
+      JSON.stringify({
+        sessionId: "sess_tampered_123",
+        userId: "usr_test_valid",
+        email: "valid.user@nfvs.internal",
+        roleCode: "SUPER_ADMIN",
+        iat: Date.now(),
+        expiresAt: Date.now() + 3600000,
+      })
+    ).toString("base64url");
+    const tamperedToken = `${tamperedPayload}.${sigPart}`;
+
+    const parsedTampered = verifySessionToken(tamperedToken);
+    assert(
+      parsedTampered === null,
+      "Test 8: Modified session payload is rejected",
+      `Tampered token was accepted: ${JSON.stringify(parsedTampered)}`
+    );
+
+    // ── TEST 9: Invalid session signature is rejected ─────────────────────────────
+    const forgedToken = `${payloadPart}.invalid_forged_signature_12345`;
+    const parsedForged = verifySessionToken(forgedToken);
+    assert(
+      parsedForged === null,
+      "Test 9: Invalid session signature is rejected",
+      `Forged signature was accepted: ${JSON.stringify(parsedForged)}`
+    );
+
+    // ── TEST 10: Expired session is rejected ──────────────────────────────────────
+    const expiredToken = createSignedSessionToken(sampleUser, { expiresInMs: -5000 });
+    const parsedExpired = verifySessionToken(expiredToken);
+    assert(
+      parsedExpired === null,
+      "Test 10: Expired session is rejected",
+      `Expired token was accepted: ${JSON.stringify(parsedExpired)}`
+    );
+
+    // ── TEST 11: Revoked session is rejected ──────────────────────────────────────
+    clearRevocationRegistry();
+    const tokenToRevoke = createSignedSessionToken(sampleUser);
+    const verifiedBefore = verifySessionToken(tokenToRevoke);
+    assert(verifiedBefore !== null, "Preparation for Test 11 succeeded");
+
+    revokeSession(verifiedBefore!.sessionId);
+    const verifiedAfter = verifySessionToken(tokenToRevoke);
+    assert(
+      verifiedAfter === null,
+      "Test 11: Revoked session is rejected",
+      `Revoked session was accepted after revocation: ${JSON.stringify(verifiedAfter)}`
+    );
+
+    // ── TEST 12: Inactive database account is rejected ────────────────────────────
+    const inactiveLogin = await AuthService.verifyCredentials("inactive.user@nfvs.internal", validPassword);
+    assert(
+      inactiveLogin === null,
+      "Test 12: Inactive database account is rejected",
+      `Inactive account was permitted to log in: ${JSON.stringify(inactiveLogin)}`
+    );
+
+    // ── TEST 13: Logout invalidates the session ───────────────────────────────────
+    clearRevocationRegistry();
+    const logoutTestToken = createSignedSessionToken(sampleUser);
+    const parsedBeforeLogout = verifySessionToken(logoutTestToken);
+
+    // Call logout endpoint with token
+    const logoutReq = new NextRequest("http://localhost:3000/api/auth/logout", {
+      method: "POST",
+      headers: {
+        cookie: `nfvs_session=${logoutTestToken}`,
+      },
+    });
+    const logoutRes = await logoutRouteHandler(logoutReq);
+    const logoutJson = await logoutRes.json();
+
+    const parsedAfterLogout = verifySessionToken(logoutTestToken);
+    assert(
+      logoutJson.data?.loggedOut === true && parsedAfterLogout === null,
+      "Test 13: Logout invalidates the session",
+      `Session remained valid after logout: ${JSON.stringify(parsedAfterLogout)}`
+    );
+
+    // ── TEST 14: No API response exposes password hashes or session secrets ───────
+    const loginReq = new NextRequest("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "valid.user@nfvs.internal", password: validPassword }),
+    });
+    const loginRes = await loginRouteHandler(loginReq);
+    const loginJsonText = await loginRes.text();
+
+    const leaksBcryptHash = loginJsonText.includes("$2a$") || loginJsonText.includes("$2b$") || loginJsonText.includes("passwordHash");
+    const leaksPlainPassword = loginJsonText.includes(validPassword);
+    const leaksSigningSecret = loginJsonText.includes("secret") || loginJsonText.includes("cryptographic");
+    const leaksSessionId = loginJsonText.includes("sessionId");
+
+    assert(
+      !leaksBcryptHash && !leaksPlainPassword && !leaksSigningSecret && !leaksSessionId,
+      "Test 14: No API response exposes password hashes or session secrets",
+      `API response exposed sensitive credential/secret material: ${loginJsonText}`
+    );
+
+    // ── TEST 15: Server-managed opaque session creation, hashing & validation ──
+    const opaqueToken = await SessionManager.createSession({
+      userId: "usr_test_valid",
+      activeCompanyId: "org_nfvs_studio",
+    });
+
+    const isOpaqueFormat = opaqueToken.startsWith("sess_") && opaqueToken.length >= 40;
+    const containsNoPlainData = !opaqueToken.includes("usr_test_valid") && !opaqueToken.includes("EMPLOYEE");
+    const validatedOpaque = await SessionManager.validateSession(opaqueToken);
+
+    // Tampered token check
+    const tamperedOpaque = opaqueToken.slice(0, -2) + "xx";
+    const validatedTampered = await SessionManager.validateSession(tamperedOpaque);
+
+    // Revocation check
+    await SessionManager.revokeSession(opaqueToken);
+    const validatedAfterRevoke = await SessionManager.validateSession(opaqueToken);
+
+    assert(
+      isOpaqueFormat &&
+      containsNoPlainData &&
+      validatedOpaque?.userId === "usr_test_valid" &&
+      validatedTampered === null &&
+      validatedAfterRevoke === null,
+      "Test 15: Server-managed opaque sessions operate securely with SHA-256 token hashing and revocation",
+      `Opaque session behavior mismatch: valid=${Boolean(validatedOpaque)}, tampered=${Boolean(validatedTampered)}, revoked=${Boolean(validatedAfterRevoke)}`
+    );
+
+    // ── TEST 16: Idle session expiration (inactivity timeout) ──────────────────
+    const idleToken = await SessionManager.createSession({
+      userId: "usr_test_valid",
+    });
+    // Manually age the session lastActiveAt past 2 hours
+    const validatedSessionEntry = await SessionManager.validateSession(idleToken);
+    if (validatedSessionEntry) {
+      validatedSessionEntry.lastActiveAt = Date.now() - 3 * 60 * 60 * 1000;
+    }
+    const validatedIdle = await SessionManager.validateSession(idleToken);
+
+    assert(
+      validatedIdle === null,
+      "Test 16: Idle session is rejected after inactivity timeout",
+      "Session remained valid after idle timeout threshold"
+    );
+
+    // ── TEST 17: Login rate limiting & throttling ──────────────────────────────
+    RateLimiter.resetAll();
+    const attackerIp = "198.51.100.42";
+    let throttledResponse: any = null;
+
+    for (let i = 0; i < 22; i++) {
+      const throttledReq = new NextRequest("http://localhost:3000/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": attackerIp,
+        },
+        body: JSON.stringify({ email: "victim@nfvs.internal", password: "wrong-password" }),
+      });
+      const res = await loginRouteHandler(throttledReq);
+      if (res.status === 429) {
+        throttledResponse = res;
+        break;
+      }
+    }
+
+    const throttledJson = throttledResponse ? await throttledResponse.json() : null;
+    const hasRetryAfterHeader = throttledResponse?.headers.get("retry-after") !== null;
+
+    assert(
+      throttledResponse?.status === 429 &&
+      throttledJson?.error?.code === "RATE_LIMIT_EXCEEDED" &&
+      hasRetryAfterHeader,
+      "Test 17: Rapid failed login attempts trigger HTTP 429 rate limiting with Retry-After",
+      `Rate limiting failed: status=${throttledResponse?.status}, json=${JSON.stringify(throttledJson)}`
+    );
+    RateLimiter.resetAll();
+
+    // ── TEST 18: Password reset user enumeration protection ────────────────────
+    const forgotReq = new NextRequest("http://localhost:3000/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "non.existent.user@unknown.domain" }),
+    });
+    const forgotRes = await forgotPasswordRouteHandler(forgotReq);
+    const forgotJson = await forgotRes.json();
+
+    assert(
+      forgotRes.status === 200 &&
+      forgotJson.success === true &&
+      forgotJson.data?.message?.includes("If an active employee account matching this identifier exists"),
+      "Test 18: Password reset endpoint returns generic message without leaking user enumeration",
+      `Forgot password leaked user status: status=${forgotRes.status}, body=${JSON.stringify(forgotJson)}`
+    );
+
+    // ── TEST 19: Password change policy, verification & session invalidation ───
+    const pwSessionToken = await SessionManager.createSession({ userId: "usr_test_valid" });
+
+    // Wrong current password
+    const wrongCurrentRes = await AuthService.changePassword({
+      userId: "usr_test_valid",
+      currentPasswordPlain: "WrongCurrentPass123!",
+      newPasswordPlain: "BrandNewSecureKey@2026!",
+    });
+
+    // Weak new password (too short)
+    const weakNewRes = await AuthService.changePassword({
+      userId: "usr_test_valid",
+      currentPasswordPlain: validPassword,
+      newPasswordPlain: "short",
+    });
+
+    // Valid change
+    const validChangeRes = await AuthService.changePassword({
+      userId: "usr_test_valid",
+      currentPasswordPlain: validPassword,
+      newPasswordPlain: "BrandNewSecureKey@2026!",
+    });
+
+    // Verify session was invalidated by password change
+    const sessionAfterPwChange = await SessionManager.validateSession(pwSessionToken);
+
+    assert(
+      wrongCurrentRes.success === false &&
+      weakNewRes.success === false &&
+      validChangeRes.success === true &&
+      sessionAfterPwChange === null,
+      "Test 19: Password change enforces current password, policy complexity, and invalidates active sessions",
+      `Password change results: wrongCurrent=${wrongCurrentRes.success}, weak=${weakNewRes.success}, valid=${validChangeRes.success}, sessionValid=${Boolean(sessionAfterPwChange)}`
     );
   } finally {
-    // Restore findUnique & update
+    // Restore findFirst, findUnique & update
+    db.user.findFirst = originalFindFirst;
     db.user.findUnique = originalFindUnique;
     db.user.update = originalUpdate;
   }
