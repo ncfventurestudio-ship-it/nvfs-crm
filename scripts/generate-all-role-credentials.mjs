@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import bcrypt from "bcryptjs";
 
 // Role-specific fresh passwords
@@ -514,7 +515,14 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error("FATAL ERROR IN SCRIPT:", err);
-  process.exit(1);
-});
+const isMainModule =
+  typeof process !== "undefined" &&
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  run().catch((err) => {
+    console.error("FATAL ERROR IN SCRIPT:", err);
+    process.exit(1);
+  });
+}

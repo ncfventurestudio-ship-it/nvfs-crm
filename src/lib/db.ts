@@ -25,8 +25,9 @@ if (!isDebug) {
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
 
-// Detect non-existent cloud tenant on startup to prevent initial terminal errors
+// Detect non-existent cloud tenant on startup to prevent initial terminal errors (never in production)
 const isKnownOfflineTenant =
+  process.env.NODE_ENV !== "production" &&
   (process.env.DATABASE_URL?.includes("kzuwrnkheydxunlilhcy") ?? false) &&
   process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 

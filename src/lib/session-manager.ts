@@ -274,9 +274,13 @@ export class SessionManager {
               lastActiveAt: new Date(now),
             },
           });
+          const dbTimeoutMs =
+            process.env.NODE_ENV === "production" && process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
+              ? 15000
+              : 200;
           await Promise.race([
             insertPromise,
-            new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), 200)),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), dbTimeoutMs)),
           ]);
         }
       }
@@ -329,9 +333,13 @@ export class SessionManager {
             const dbPromise = (db as any).session.findUnique({
               where: { sessionTokenHash: tokenHash },
             });
+            const dbTimeoutMs =
+              process.env.NODE_ENV === "production" && process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
+                ? 15000
+                : 200;
             const dbSession = await Promise.race([
               dbPromise,
-              new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), 200)),
+              new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), dbTimeoutMs)),
             ]);
 
             if (dbSession) {

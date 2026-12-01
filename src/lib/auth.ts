@@ -181,16 +181,16 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
             },
           },
         });
+        const isIsolatedDevAllowed =
+          process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
+          (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
+        const dbTimeoutMs = isIsolatedDevAllowed ? 200 : 15000;
         const user = await Promise.race([
           dbLookup,
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Database operation timed out")), 200)),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Database operation timed out")), dbTimeoutMs)),
         ]);
 
     if (!user || !user.isActive) {
-      const isIsolatedDevAllowed =
-        process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
-        (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
-
       if (isIsolatedDevAllowed && !user) {
         const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
 

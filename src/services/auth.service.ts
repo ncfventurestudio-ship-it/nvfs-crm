@@ -60,10 +60,11 @@ export class AuthService {
           },
         });
 
+        const dbTimeoutMs = isIsolatedDevAllowed ? 200 : 15000;
         user = await Promise.race([
           dbLookup,
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("Database operation timed out")), 200)
+            setTimeout(() => reject(new Error("Database operation timed out")), dbTimeoutMs)
           ),
         ]);
       } catch (err: any) {
