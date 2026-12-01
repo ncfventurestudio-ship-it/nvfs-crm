@@ -706,15 +706,13 @@ export class ExecutiveDashboardService {
       asOf: now.toISOString(),
       filters,
       kpis: {
-        totalRevenue: 4850000,
-        revenueGrowthRate: 14,
-        totalExpenses: 2950000,
-        ebitda: 1900000,
-        ebitdaMargin: 39,
+        revenue: { current: 4850000, previous: 4250000, growthPercent: 14 },
+        profit: { current: 1900000, previous: 1620000, growthPercent: 17 },
+        expenses: { current: 2950000, previous: 2630000, changePercent: 12 },
+        strategicCommitments: 2500000,
         activeProjectsCount: 6,
-        internationalClientsCount: 4,
-        criticalRisksCount: 0,
-        pendingBoardApprovalsCount: 2,
+        governanceRisksCount: 1,
+        boardApprovalsCount: 1,
       },
       strategicProjects: [
         {
