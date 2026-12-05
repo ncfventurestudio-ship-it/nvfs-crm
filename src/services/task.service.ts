@@ -4,6 +4,7 @@ import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
 import { parseCrmDateRange } from "@/lib/crm-query";
 import { RbacService } from "./rbac.service";
+import { CrossCompanyResourceService } from "./cross-company-resource.service";
 
 export interface CreateTaskInput {
   title: string;
@@ -109,7 +110,8 @@ export class TaskService {
       department?: { code: string; name: string } | null;
       user?: { role?: { code: string; name: string } | null } | null;
       managerId?: string | null;
-    }
+    },
+    options?: { isCrossCompanyBorrowed?: boolean }
   ) {
     if (creator.roleCode === "SUPER_ADMIN") {
       throw new Error(
@@ -126,6 +128,11 @@ export class TaskService {
     // Standard employees without manager/executive privileges cannot assign tasks to other staff
     if (!this.isManager(creator)) {
       throw new Error("Forbidden: Standard employees can only create and manage tasks assigned to themselves.");
+    }
+
+    // Borrowed cross-company secondment: any authorized manager/executive in the borrowing company may assign tasks
+    if (options?.isCrossCompanyBorrowed) {
+      return;
     }
 
     // Direct Line Manager check: Line managers can only assign tasks to their own direct line reports
@@ -244,7 +251,14 @@ export class TaskService {
 
     const where: any = {};
     if (orgId && !isSuperAdmin) {
-      where.organizationId = orgId;
+      if (empId) {
+        where.AND = [
+          ...(where.AND || []),
+          { OR: [{ organizationId: orgId }, { assigneeId: empId }] },
+        ];
+      } else {
+        where.organizationId = orgId;
+      }
     }
     if (filters.departmentId && filters.departmentId !== "ALL") {
       where.departmentId = filters.departmentId;
@@ -377,6 +391,14 @@ export class TaskService {
         take: limit,
         orderBy,
         include: {
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              primaryColor: true,
+            },
+          },
           creator: {
             select: {
               id: true,
@@ -455,6 +477,14 @@ export class TaskService {
     const task = await db.task.findUnique({
       where: { id: taskId },
       include: {
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            primaryColor: true,
+          },
+        },
         creator: {
           select: {
             id: true,
@@ -503,7 +533,8 @@ export class TaskService {
 
     if (!task) throw new Error("Task not found");
     const userOrgId = this.getOrgId(user);
-    if (user.roleCode !== "SUPER_ADMIN" && task.organizationId !== userOrgId) {
+    const isTaskAssignee = task.assigneeId === user.employee.id;
+    if (user.roleCode !== "SUPER_ADMIN" && task.organizationId !== userOrgId && !isTaskAssignee) {
       throw new Error("Unauthorized: Task belongs to another organization");
     }
 
@@ -557,12 +588,21 @@ export class TaskService {
         },
       });
 
-      if (!assigneeEmp || assigneeEmp.organizationId !== orgId) {
-        throw new Error("Assignee employee not found in organization");
+      if (!assigneeEmp) {
+        throw new Error("Assignee employee not found");
+      }
+
+      let isCrossCompanyBorrowed = false;
+      if (assigneeEmp.organizationId !== orgId) {
+        const sec = await CrossCompanyResourceService.isEmployeeBorrowedIntoOrg(assigneeEmp.id, orgId);
+        if (!sec.borrowed) {
+          throw new Error("Assignee employee not found in organization");
+        }
+        isCrossCompanyBorrowed = true;
       }
 
       // CRM Hierarchy delegation validation
-      this.validateAssignmentHierarchy(user, assigneeEmp);
+      this.validateAssignmentHierarchy(user, assigneeEmp, { isCrossCompanyBorrowed });
 
       assigneeUser = assigneeEmp;
     }
@@ -590,6 +630,7 @@ export class TaskService {
         attachments: data.attachments || null,
       },
       include: {
+        organization: { select: { id: true, name: true, code: true, primaryColor: true } },
         creator: true,
         assignee: true,
         dependsOn: true,
@@ -643,13 +684,13 @@ export class TaskService {
 
     if (!existing) throw new Error("Task not found");
     const userOrgId = this.getOrgId(user);
-    if (existing.organizationId !== userOrgId) {
+    const isAssignee = existing.assigneeId === user.employee.id;
+    const isCreator = existing.creatorId === user.employee.id;
+    if (existing.organizationId !== userOrgId && !isAssignee) {
       throw new Error("Unauthorized");
     }
 
     // Permission check
-    const isAssignee = existing.assigneeId === user.employee.id;
-    const isCreator = existing.creatorId === user.employee.id;
     if (!this.isManager(user) && !isAssignee && !isCreator) {
       throw new Error("Access Denied: You cannot modify this task");
     }
@@ -687,6 +728,9 @@ export class TaskService {
     // Handle re-assignment
     let newAssigneeNotified = false;
     if (data.assigneeId !== undefined && data.assigneeId !== existing.assigneeId) {
+      if (existing.organizationId !== userOrgId) {
+        throw new Error("Forbidden: Cross-company assignee cannot reassign a borrowed task");
+      }
       if (data.assigneeId) {
         const newAssigneeEmp = await db.employee.findUnique({
           where: { id: data.assigneeId },
@@ -699,10 +743,21 @@ export class TaskService {
             user: { select: { role: { select: { code: true, name: true } } } },
           },
         });
-        if (!newAssigneeEmp || newAssigneeEmp.organizationId !== user.employee.organizationId) {
-          throw new Error("Assignee employee not found in organization");
+        if (!newAssigneeEmp) {
+          throw new Error("Assignee employee not found");
         }
-        this.validateAssignmentHierarchy(user, newAssigneeEmp);
+        let isCrossCompanyBorrowed = false;
+        if (newAssigneeEmp.organizationId !== existing.organizationId) {
+          const sec = await CrossCompanyResourceService.isEmployeeBorrowedIntoOrg(
+            newAssigneeEmp.id,
+            existing.organizationId
+          );
+          if (!sec.borrowed) {
+            throw new Error("Assignee employee not found in organization");
+          }
+          isCrossCompanyBorrowed = true;
+        }
+        this.validateAssignmentHierarchy(user, newAssigneeEmp, { isCrossCompanyBorrowed });
       }
       updatePayload.assigneeId = data.assigneeId || null;
       newAssigneeNotified = true;
@@ -711,7 +766,11 @@ export class TaskService {
     const updated = await db.task.update({
       where: { id: taskId },
       data: updatePayload,
-      include: { creator: true, assignee: true },
+      include: {
+        organization: { select: { id: true, name: true, code: true, primaryColor: true } },
+        creator: true,
+        assignee: true,
+      },
     });
 
     // Notify on completion
@@ -719,7 +778,7 @@ export class TaskService {
       if (existing.creator.userId && existing.creator.userId !== user.id) {
         await EventBusService.publish({
           type: "TASK_COMPLETED",
-          organizationId: user.employee.organizationId,
+          organizationId: existing.organizationId,
           actorId: user.id,
           targetUserIds: [existing.creator.userId],
           title: `Task Completed: ${updated.title}`,
@@ -748,7 +807,7 @@ export class TaskService {
     if (newAssigneeNotified && updated.assignee?.userId && updated.assignee.userId !== user.id) {
       await EventBusService.publish({
         type: "TASK_ASSIGNED",
-        organizationId: user.employee.organizationId,
+        organizationId: existing.organizationId,
         actorId: user.id,
         targetUserIds: [updated.assignee.userId],
         title: `Task Re-Assigned: ${updated.title}`,
@@ -775,14 +834,14 @@ export class TaskService {
 
     if (!task) throw new Error("Task not found");
     const userOrgId = this.getOrgId(user);
-    if (task.organizationId !== userOrgId) {
+    const empId = user.employee.id;
+    const isInvolved = task.creatorId === empId || task.assigneeId === empId;
+    if (task.organizationId !== userOrgId && task.assigneeId !== empId) {
       throw new Error("Unauthorized");
     }
 
-    const empId = user.employee.id;
     const isLeadership = user.roleLevel >= 75 || ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CTO", "CFO", "CMO"].includes(user.roleCode);
     const isSameDeptHead = user.roleCode === "DEPARTMENT_HEAD" && task.departmentId && task.departmentId === user.employee.departmentId;
-    const isInvolved = task.creatorId === empId || task.assigneeId === empId;
     let isManagerOfAssignee = false;
     if (!isLeadership && !isSameDeptHead && !isInvolved && user.roleCode === "MANAGER" && task.assigneeId) {
       const subs = await RbacService.getSubordinateIds(empId);
@@ -823,7 +882,7 @@ export class TaskService {
     if (targetUserIds.length > 0) {
       await EventBusService.publish({
         type: "SYSTEM",
-        organizationId: user.employee.organizationId,
+        organizationId: task.organizationId,
         actorId: user.id,
         targetUserIds,
         title: `New Comment on: ${task.title}`,

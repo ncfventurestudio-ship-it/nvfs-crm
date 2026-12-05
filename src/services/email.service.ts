@@ -59,7 +59,7 @@ export class EmailService {
       designation = "Employee",
       roleName = "Staff Employee",
       employeeNumber,
-      loginUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/login`,
+      loginUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "")}/login`,
     } = params;
 
     const fromName = process.env.SMTP_FROM_NAME || `${companyName} HR Operations`;
@@ -523,7 +523,7 @@ ${companyName} HR Operations
       companyCode = "NFVS",
       note,
       requestedAt = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
-      actionUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/app/hr/password-resets`,
+      actionUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "")}/app/hr/password-resets`,
     } = params;
 
     let cleanEmployeeName = (employeeName || "").trim();
@@ -728,7 +728,7 @@ Select the employee, set a new password, and dispatch their credentials. The emp
       companyName = "Naree Foundation Venture Studio (NFVS)",
       companyCode = "NFVS",
       resetByName = "Human Resources Operations",
-      loginUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/login`,
+      loginUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "")}/login`,
     } = params;
 
     // Strict sanitization: ensure employee name is an actual person's legal name, NEVER an email address

@@ -21,6 +21,7 @@ export interface OverviewTelemetryData {
       priority: string;
       status: string;
       dueDate: string | null;
+      organization?: { id: string; name: string; code: string } | null;
     }>;
   };
   leaveBalances: Array<{
@@ -154,10 +155,11 @@ export class OverviewDashboardService {
     const todayEnd = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 23, 59, 59);
 
     // Parallelize all queries across tables in a single Promise.all
-    const taskWhereClause: any = { organizationId: orgId };
-    if (!isExec && !isVirtual) {
-      taskWhereClause.assigneeId = empId;
-    }
+    const taskWhereClause: any = !isExec && !isVirtual
+      ? { assigneeId: empId }
+      : isVirtual
+      ? { organizationId: orgId }
+      : { OR: [{ organizationId: orgId }, { assigneeId: empId }] };
 
     const [
       todayAttendanceRecord,
@@ -214,6 +216,7 @@ export class OverviewDashboardService {
           priority: true,
           status: true,
           dueDate: true,
+          organization: { select: { id: true, name: true, code: true } },
         },
       }),
 
@@ -427,6 +430,7 @@ export class OverviewDashboardService {
           priority: t.priority,
           status: t.status,
           dueDate: t.dueDate?.toISOString() || null,
+          organization: t.organization || null,
         })),
       },
       leaveBalances: formattedLeaveBalances,

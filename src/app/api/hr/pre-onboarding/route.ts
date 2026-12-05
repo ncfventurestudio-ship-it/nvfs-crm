@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
+import { resolvePublicAppUrl } from "@/lib/app-url";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { EmailService } from "@/services/email.service";
 import { z } from "zod";
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
     const targetOrgId = resolveAuthorizedOrgId(user, parse.data.organizationId || req.headers.get("x-company-id"));
     const org = await db.organization.findUnique({ where: { id: targetOrgId }, select: { id: true, name: true, code: true } });
 
-    const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "");
+    const appBaseUrl = resolvePublicAppUrl(req);
     // Construct target onboarding URL strictly using server-controlled app origin (prevent phishing URL injection)
     const orgQuery = (org?.code || "").toUpperCase() === "NAREE" ? "NF" : "NFVS";
     const targetUrl = `${appBaseUrl}/onboard?org=${orgQuery}`;

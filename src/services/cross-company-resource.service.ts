@@ -913,4 +913,76 @@ export class CrossCompanyResourceService {
 
     return updatedApproval;
   }
+
+  /**
+   * Lists all active approved cross-company secondments where `borrowingOrgId` is the borrower.
+   */
+  static async getActiveSecondmentsForBorrowingOrg(borrowingOrgId: string): Promise<
+    Array<{
+      employeeId: string;
+      startDate?: string;
+      endDate?: string;
+      sourceOrgId?: string;
+      sourceOrgName?: string;
+    }>
+  > {
+    if (!borrowingOrgId) return [];
+    const approvals = await db.approvalRequest.findMany({
+      where: {
+        entityType: "CROSS_COMPANY_RESOURCE",
+        status: "APPROVED",
+      },
+      select: { organizationId: true, metadata: true },
+    });
+
+    const now = new Date();
+    const resultMap = new Map<
+      string,
+      {
+        employeeId: string;
+        startDate?: string;
+        endDate?: string;
+        sourceOrgId?: string;
+        sourceOrgName?: string;
+      }
+    >();
+
+    for (const row of approvals) {
+      if (!row.metadata) continue;
+      try {
+        const meta = JSON.parse(row.metadata);
+        if (meta.requesterOrganizationId !== borrowingOrgId || !meta.targetEmployeeId) continue;
+        if (meta.endDate && new Date(meta.endDate) < now) continue;
+        resultMap.set(meta.targetEmployeeId, {
+          employeeId: meta.targetEmployeeId,
+          startDate: meta.startDate,
+          endDate: meta.endDate,
+          sourceOrgId: row.organizationId,
+          sourceOrgName: meta.targetOrganizationName,
+        });
+      } catch {
+        // Ignore malformed metadata
+      }
+    }
+
+    return Array.from(resultMap.values());
+  }
+
+  /**
+   * Verifies whether a given employee is currently actively borrowed by `borrowingOrgId`.
+   */
+  static async isEmployeeBorrowedIntoOrg(
+    employeeId: string,
+    borrowingOrgId: string
+  ): Promise<{ borrowed: boolean; startDate?: string; endDate?: string; sourceOrgName?: string }> {
+    const active = await this.getActiveSecondmentsForBorrowingOrg(borrowingOrgId);
+    const match = active.find((s) => s.employeeId === employeeId);
+    if (!match) return { borrowed: false };
+    return {
+      borrowed: true,
+      startDate: match.startDate,
+      endDate: match.endDate,
+      sourceOrgName: match.sourceOrgName,
+    };
+  }
 }

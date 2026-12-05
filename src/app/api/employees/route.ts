@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { getCurrentUser, hashPassword, generateSecureTemporaryPassword } from "@/lib/auth";
+import { getCurrentUser, hashPassword, generateSecureTemporaryPassword, isOfflineDevAuthEnabled } from "@/lib/auth";
+import { resolvePublicAppUrl } from "@/lib/app-url";
 import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { AuditService } from "@/services/audit.service";
 import { RbacService } from "@/services/rbac.service";
 import { EmailService } from "@/services/email.service";
+import { CrossCompanyResourceService } from "@/services/cross-company-resource.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
 
@@ -110,26 +112,103 @@ export async function GET(req: NextRequest) {
 
     try {
       if (isLite) {
-        const liteEmployees = await withDbTimeout(
-          db.employee.findMany({
-            where,
-            take: limit,
-            orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              designation: true,
-              departmentId: true,
-              organizationId: true,
-            },
-          }),
+        const [liteEmployees, activeSecondments] = await withDbTimeout(
+          Promise.all([
+            db.employee.findMany({
+              where,
+              take: limit,
+              orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                designation: true,
+                departmentId: true,
+                organizationId: true,
+                managerId: true,
+                department: { select: { id: true, name: true, code: true } },
+                organization: { select: { id: true, name: true, code: true } },
+                user: { select: { email: true, role: { select: { code: true, level: true } } } },
+                assignedTasks: {
+                  where: { status: { in: ["TODO", "IN_PROGRESS"] } },
+                  select: { id: true },
+                },
+              },
+            }),
+            targetOrgId && !departmentId
+              ? CrossCompanyResourceService.getActiveSecondmentsForBorrowingOrg(targetOrgId)
+              : Promise.resolve([]),
+          ]),
           10000
         );
 
+        const existingIds = new Set(liteEmployees.map((e) => e.id));
+        const missingBorrowedIds = activeSecondments
+          .map((s) => s.employeeId)
+          .filter((id) => !existingIds.has(id));
+
+        const borrowedEmployees =
+          missingBorrowedIds.length > 0
+            ? await withDbTimeout(
+                db.employee.findMany({
+                  where: {
+                    id: { in: missingBorrowedIds },
+                    employmentStatus: "ACTIVE",
+                    ...(search
+                      ? {
+                          OR: [
+                            { firstName: { contains: search } },
+                            { lastName: { contains: search } },
+                            { designation: { contains: search } },
+                          ],
+                        }
+                      : {}),
+                  },
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                    designation: true,
+                    departmentId: true,
+                    organizationId: true,
+                    managerId: true,
+                    department: { select: { id: true, name: true, code: true } },
+                    organization: { select: { id: true, name: true, code: true } },
+                    user: { select: { email: true, role: { select: { code: true, level: true } } } },
+                    assignedTasks: {
+                      where: { status: { in: ["TODO", "IN_PROGRESS"] } },
+                      select: { id: true },
+                    },
+                  },
+                }),
+                10000
+              )
+            : [];
+
+        const secondmentByEmpId = new Map(activeSecondments.map((s) => [s.employeeId, s]));
+        const formattedLite = [
+          ...liteEmployees.map((emp) => ({
+            ...emp,
+            isFree: emp.assignedTasks.length === 0,
+            isCrossCompany: false,
+          })),
+          ...borrowedEmployees.map((emp) => {
+            const sec = secondmentByEmpId.get(emp.id);
+            return {
+              ...emp,
+              isFree: emp.assignedTasks.length === 0,
+              isCrossCompany: true,
+              borrowedFromOrgName: emp.organization?.name || sec?.sourceOrgName || "Partner Company",
+              borrowedUntil: sec?.endDate || null,
+            };
+          }),
+        ];
+
         return successResponse({
-          employees: liteEmployees,
-          total: liteEmployees.length,
+          employees: formattedLite,
+          total: formattedLite.length,
           page: 1,
           limit,
           totalPages: 1,
@@ -358,38 +437,135 @@ export async function POST(req: NextRequest) {
     }
 
     const corporateEmail = parse.data.email.trim().toLowerCase();
+    const normalizedFirst = parse.data.firstName.trim();
+    const normalizedLast = parse.data.lastName.trim();
+    const normalizedPhoneDigits = (parse.data.phone || "").replace(/\D/g, "");
+    const normalizedAadhaarDigits = (parse.data.aadhaarNumber || "").replace(/\D/g, "");
+    const submittedDobStr = parse.data.dateOfBirth ? String(parse.data.dateOfBirth).trim() : "";
 
-    // Check duplicate employee email in DB and persistent store
-    const existingInStore = EmployeeStore.findByEmailOrNumber(corporateEmail);
-    if (existingInStore) {
-      return errorResponse(`An employee with email [${corporateEmail}] already exists`, "DUPLICATE_EMAIL", 400);
+    const offlineDevAllowed = isOfflineDevAuthEnabled();
+
+    // Check duplicate employee email in offline dev store
+    if (offlineDevAllowed) {
+      const existingInStore = EmployeeStore.findByEmailOrNumber(corporateEmail);
+      if (existingInStore) {
+        return errorResponse(
+          `Duplicate employee blocked: An employee with email [${corporateEmail}] already exists.`,
+          "DUPLICATE_EMAIL",
+          409
+        );
+      }
     }
 
-    try {
-      const existingEmp = await withDbTimeout(
-        db.employee.findUnique({ where: { email: corporateEmail } }),
-        400
+    // Strict Multi-Field Duplicate Prevention against Authoritative DB (Email, Aadhaar, Phone, Identity)
+    const [existingEmpByEmail, existingUserByEmail, orgEmployees, existingAadhaarProfiles] = await withDbTimeout(
+      Promise.all([
+        db.employee.findUnique({
+          where: { email: corporateEmail },
+          select: { id: true, firstName: true, lastName: true, employeeNumber: true, email: true },
+        }),
+        db.user.findUnique({
+          where: { email: corporateEmail },
+          select: { id: true, email: true },
+        }),
+        db.employee.findMany({
+          where: { organizationId: org.id },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeNumber: true,
+            email: true,
+            phone: true,
+            profile: { select: { dateOfBirth: true } },
+          },
+        }),
+        normalizedAadhaarDigits.length >= 8
+          ? db.employeeProfile.findMany({
+              where: { aadhaarNumber: { not: null } },
+              select: {
+                aadhaarNumber: true,
+                employee: { select: { id: true, firstName: true, lastName: true, employeeNumber: true, email: true } },
+              },
+            })
+          : Promise.resolve([]),
+      ]),
+      10000
+    );
+
+    if (existingEmpByEmail) {
+      return errorResponse(
+        `Duplicate employee blocked: Email '${corporateEmail}' is already registered to ${existingEmpByEmail.firstName} ${existingEmpByEmail.lastName} (${existingEmpByEmail.employeeNumber}).`,
+        "DUPLICATE_EMAIL",
+        409
       );
-      if (existingEmp) {
-        return errorResponse(`An employee with email [${corporateEmail}] already exists`, "DUPLICATE_EMAIL", 400);
+    }
+
+    if (existingUserByEmail) {
+      return errorResponse(
+        `Duplicate employee blocked: A CRM login account for '${corporateEmail}' already exists.`,
+        "DUPLICATE_USER",
+        409
+      );
+    }
+
+    if (normalizedAadhaarDigits.length >= 8) {
+      const aadhaarMatch = existingAadhaarProfiles.find(
+        (p) => (p.aadhaarNumber || "").replace(/\D/g, "") === normalizedAadhaarDigits
+      );
+      if (aadhaarMatch?.employee) {
+        return errorResponse(
+          `Duplicate employee blocked: Aadhaar number is already registered to ${aadhaarMatch.employee.firstName} ${aadhaarMatch.employee.lastName} (${aadhaarMatch.employee.employeeNumber}).`,
+          "DUPLICATE_AADHAAR",
+          409
+        );
       }
-    } catch {}
+    }
+
+    if (normalizedPhoneDigits.length >= 7) {
+      const targetPhoneTail = normalizedPhoneDigits.slice(-10);
+      const phoneMatch = orgEmployees.find((e) => {
+        const digits = (e.phone || "").replace(/\D/g, "");
+        return digits.length >= 7 && digits.slice(-10) === targetPhoneTail;
+      });
+      if (phoneMatch) {
+        return errorResponse(
+          `Duplicate employee blocked: Phone number is already assigned to ${phoneMatch.firstName} ${phoneMatch.lastName} (${phoneMatch.employeeNumber}).`,
+          "DUPLICATE_PHONE",
+          409
+        );
+      }
+    }
+
+    // Prevent creating the exact same employee name + DOB (or name without differing DOB) in the same organization
+    const submittedDobIso = submittedDobStr && !isNaN(new Date(submittedDobStr).getTime())
+      ? new Date(submittedDobStr).toISOString().slice(0, 10)
+      : null;
+    const samePersonMatch = orgEmployees.find((e) => {
+      const sameName =
+        e.firstName.trim().toLowerCase() === normalizedFirst.toLowerCase() &&
+        e.lastName.trim().toLowerCase() === normalizedLast.toLowerCase();
+      if (!sameName) return false;
+      const existingDobIso = e.profile?.dateOfBirth
+        ? new Date(e.profile.dateOfBirth).toISOString().slice(0, 10)
+        : null;
+      return !submittedDobIso || !existingDobIso || submittedDobIso === existingDobIso;
+    });
+    if (samePersonMatch) {
+      return errorResponse(
+        `Duplicate employee blocked: '${samePersonMatch.firstName} ${samePersonMatch.lastName}' already exists in this organization (${samePersonMatch.employeeNumber} · ${samePersonMatch.email}).`,
+        "DUPLICATE_EMPLOYEE",
+        409
+      );
+    }
 
     let createdUserId: string | null = null;
+    let dbUserCreated = false;
     let assignedPassword: string | null = null;
     let assignedRoleName: string | null = null;
 
     // Handle CRM Login System Account Creation
     if (parse.data.createSystemAccount) {
-      try {
-        const existingUser = await withDbTimeout(
-          db.user.findUnique({ where: { email: corporateEmail } }),
-          400
-        );
-        if (existingUser) {
-          return errorResponse(`A CRM login account for [${corporateEmail}] already exists`, "DUPLICATE_USER", 400);
-        }
-      } catch {}
 
       const roleCode = parse.data.roleCode || "EMPLOYEE";
       let role: any = null;
@@ -424,12 +600,13 @@ export async function POST(req: NextRequest) {
               isActive: true,
             },
           }),
-          500
+          10000
         );
         createdUserId = createdUser.id;
+        dbUserCreated = true;
 
         // Ensure membership in this specific company
-        withDbTimeout(
+        await withDbTimeout(
           db.userCompanyMembership.upsert({
             where: {
               userId_organizationId: {
@@ -449,10 +626,17 @@ export async function POST(req: NextRequest) {
               roleId: role?.id || "role_employee",
             },
           }),
-          500
+          10000
         ).catch(() => {});
       } catch (userCreateErr) {
         console.warn("[CRM User Create Warning]:", userCreateErr);
+        if (!offlineDevAllowed) {
+          return errorResponse(
+            "Database temporarily unavailable while creating employee login account. Please retry.",
+            "SERVICE_UNAVAILABLE",
+            503
+          );
+        }
         createdUserId = `usr_${Date.now().toString(36)}`;
       }
     }
@@ -464,12 +648,12 @@ export async function POST(req: NextRequest) {
         db.department.findFirst({
           where: { id: validDepartmentId, organizationId: org.id },
         }),
-        400
+        10000
       );
       if (!deptInOrg) {
         const submittedDept = await withDbTimeout(
           db.department.findUnique({ where: { id: parse.data.departmentId } }),
-          400
+          10000
         );
         const matchingDept = submittedDept
           ? await withDbTimeout(
@@ -479,14 +663,14 @@ export async function POST(req: NextRequest) {
                   OR: [{ code: submittedDept.code }, { name: submittedDept.name }],
                 },
               }),
-              400
+              10000
             )
           : null;
         const fallbackDept =
           matchingDept ||
           (await withDbTimeout(
             db.department.findFirst({ where: { organizationId: org.id } }),
-            400
+            10000
           ));
         if (fallbackDept) {
           validDepartmentId = fallbackDept.id;
@@ -502,7 +686,7 @@ export async function POST(req: NextRequest) {
           db.employee.findFirst({
             where: { id: validManagerId, organizationId: org.id },
           }),
-          400
+          10000
         );
         if (!managerInOrg) {
           validManagerId = null;
@@ -558,10 +742,13 @@ export async function POST(req: NextRequest) {
 
     const baseEmployeeNumber = `${companyPrefix}-${joiningYear}-${birthDay}-${aadhaarLast4}`;
 
-    // Ensure database and store uniqueness
+    // Ensure database and store uniqueness for generated employeeNumber
     let employeeNumber = baseEmployeeNumber;
     let collisionCount = 1;
-    while (EmployeeStore.findByEmailOrNumber(employeeNumber)) {
+    while (
+      (offlineDevAllowed && EmployeeStore.findByEmailOrNumber(employeeNumber)) ||
+      (await db.employee.findUnique({ where: { employeeNumber }, select: { id: true } }).catch(() => null))
+    ) {
       employeeNumber = `${baseEmployeeNumber}-${collisionCount}`;
       collisionCount++;
     }
@@ -602,52 +789,64 @@ export async function POST(req: NextRequest) {
             user: { select: { id: true, email: true, role: true } },
           },
         }),
-        600
+        10000
       );
     } catch (createErr: any) {
-      console.warn("[Employee DB Create Warning] Falling back to EmployeeStore:", createErr.message);
+      console.warn("[Employee DB Create Warning]:", createErr.message);
+      if (!offlineDevAllowed) {
+        if (dbUserCreated && createdUserId) {
+          await db.user.delete({ where: { id: createdUserId } }).catch(() => {});
+        }
+        return errorResponse(
+          "Database temporarily unavailable while saving employee record. Please retry.",
+          "SERVICE_UNAVAILABLE",
+          503
+        );
+      }
     }
 
-    // Persist to reliable local EmployeeStore regardless of DB availability
-    const storedEmployee = EmployeeStore.create({
-      id: newEmployee?.id,
-      organizationId: org.id,
-      departmentId: validDepartmentId,
-      employeeNumber,
-      firstName: parse.data.firstName.trim(),
-      lastName: parse.data.lastName.trim(),
-      email: corporateEmail,
-      phone: parse.data.phone?.trim() || null,
-      designation: parse.data.designation.trim(),
-      department: newEmployee?.department || {
-        id: validDepartmentId,
-        name: parse.data.designation.includes("Engineer") ? "Engineering & Innovation Hub" : "General Operations",
-        code: "GEN",
-      },
-      organization: {
-        id: org.id,
-        name: org.name || "Naree Foundation Venture Studio",
-        code: org.code || companyPrefix,
-      },
-      employmentType: parse.data.employmentType,
-      employmentStatus: initialEmploymentStatus,
-      onboardingStatus: initialOnboardingStatus,
-      profileCompletion: initialProfileCompletion,
-      workMode: parse.data.workMode,
-      location: parse.data.location,
-      emergencyContact: parse.data.emergencyContact?.trim() || null,
-      hireDate: new Date(parse.data.hireDate).toISOString(),
-      passwordHash: assignedPassword ? await hashPassword(assignedPassword) : null,
-      user: createdUserId
-        ? {
-            id: createdUserId,
-            email: corporateEmail,
-            isActive: true,
-            role: { code: parse.data.roleCode || "EMPLOYEE", name: assignedRoleName || "Staff Employee" },
-            passwordHash: assignedPassword ? await hashPassword(assignedPassword) : null,
-          }
-        : null,
-    });
+    // Persist to local EmployeeStore ONLY in isolated offline development mode
+    const storedEmployee = offlineDevAllowed
+      ? EmployeeStore.create({
+          id: newEmployee?.id,
+          organizationId: org.id,
+          departmentId: validDepartmentId,
+          employeeNumber,
+          firstName: parse.data.firstName.trim(),
+          lastName: parse.data.lastName.trim(),
+          email: corporateEmail,
+          phone: parse.data.phone?.trim() || null,
+          designation: parse.data.designation.trim(),
+          department: newEmployee?.department || {
+            id: validDepartmentId,
+            name: parse.data.designation.includes("Engineer") ? "Engineering & Innovation Hub" : "General Operations",
+            code: "GEN",
+          },
+          organization: {
+            id: org.id,
+            name: org.name || "Naree Foundation Venture Studio",
+            code: org.code || companyPrefix,
+          },
+          employmentType: parse.data.employmentType,
+          employmentStatus: initialEmploymentStatus,
+          onboardingStatus: initialOnboardingStatus,
+          profileCompletion: initialProfileCompletion,
+          workMode: parse.data.workMode,
+          location: parse.data.location,
+          emergencyContact: parse.data.emergencyContact?.trim() || null,
+          hireDate: new Date(parse.data.hireDate).toISOString(),
+          passwordHash: assignedPassword ? await hashPassword(assignedPassword) : null,
+          user: createdUserId
+            ? {
+                id: createdUserId,
+                email: corporateEmail,
+                isActive: true,
+                role: { code: parse.data.roleCode || "EMPLOYEE", name: assignedRoleName || "Staff Employee" },
+                passwordHash: assignedPassword ? await hashPassword(assignedPassword) : null,
+              }
+            : null,
+        })
+      : null;
 
     const effectiveEmployee = newEmployee || storedEmployee;
 
@@ -703,7 +902,7 @@ export async function POST(req: NextRequest) {
           designation: effectiveEmployee.designation,
           roleName: assignedRoleName || "Staff Employee",
           employeeNumber: effectiveEmployee.employeeNumber,
-          loginUrl: `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/login`,
+          loginUrl: `${resolvePublicAppUrl(req)}/login`,
         });
       } catch (mailErr) {
         console.error("[Employee Creation Email Dispatch Error]:", mailErr);
@@ -734,6 +933,13 @@ export async function POST(req: NextRequest) {
       emailSimulated: emailResult?.simulated ?? false,
     }, 201);
   } catch (error: any) {
+    if (error?.code === "P2002") {
+      return errorResponse(
+        "Duplicate employee blocked: An employee or user with these unique details already exists.",
+        "DUPLICATE_EMPLOYEE",
+        409
+      );
+    }
     console.error("[Employees POST Error]:", error);
     return errorResponse(error.message || "Failed to create employee profile", "INTERNAL_ERROR", 500);
   }

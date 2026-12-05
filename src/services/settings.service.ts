@@ -287,7 +287,7 @@ export class SettingsService {
       version: "2026.4.2-enterprise",
       environment: process.env.NODE_ENV || "production",
       services: [
-        { name: "Database Primary (PostgreSQL / SQLite)", status: dbStatus, latency: `${dbLatencyMs}ms` },
+        { name: "Database Primary (Hostinger MySQL)", status: dbStatus, latency: `${dbLatencyMs}ms` },
         { name: "Authentication & Session Engine", status: "OPERATIONAL", latency: "2ms" },
         { name: "Workflow Automation Runner", status: "OPERATIONAL", activeRules: workflowCount },
         { name: "AI Intelligence Gateway", status: "OPERATIONAL", provider: "OpenAI Compatible" },

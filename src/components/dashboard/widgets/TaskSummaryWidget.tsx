@@ -23,6 +23,7 @@ export interface TaskSummary {
     priority: string;
     status: string;
     dueDate: string | null;
+    organization?: { id: string; name: string; code: string } | null;
   }>;
 }
 
@@ -121,6 +122,11 @@ export function TaskSummaryWidget({ employeeId, scope = "SELF", initialData }: T
                   }`}
                 />
                 <span className="truncate font-medium text-slate-800 dark:text-slate-200">{task.title}</span>
+                {task.organization?.name && (
+                  <span className="shrink-0 rounded bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 text-[9px] font-semibold text-violet-600 dark:text-violet-300">
+                    {task.organization.code || task.organization.name}
+                  </span>
+                )}
               </div>
               <span suppressHydrationWarning className="shrink-0 text-[10px] text-slate-400 font-mono">
                 {task.dueDate ? formatShortDate(task.dueDate) : "No due date"}

@@ -208,7 +208,7 @@ export default function LoginPage() {
           {/* ── Bottom bar ── */}
           <div className="relative z-10 flex items-center justify-between border-t border-[#16233d] px-8 py-3 text-[10px] text-slate-500 shrink-0">
             <span>Powered by NFVS Enterprise CRM</span>
-            <span className="font-mono">Build 2026.09.15</span>
+            <span className="font-mono">Build 2026.12.05</span>
           </div>
         </div>
 
@@ -383,7 +383,7 @@ export default function LoginPage() {
                   <Shield className="h-3.5 w-3.5 text-blue-400" />
                   <span>Unified Access Control</span>
                 </span>
-                <span className="text-[10px] font-mono text-[#d4af37]">PostgreSQL 17</span>
+                <span className="text-[10px] font-mono text-[#d4af37]">Hostinger MySQL</span>
               </div>
               <p className="text-[10px] text-slate-400">
                 Unauthorized access to this back-office system is strictly monitored and audited.

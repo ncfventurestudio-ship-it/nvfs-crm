@@ -40,7 +40,8 @@ export async function GET(req: NextRequest) {
     ) {
       whereClause.departmentId = scopeFilter.departmentId;
     } else {
-      whereClause.assigneeId = user.employee.id;
+      // Personal summary includes tasks assigned to this employee by their home company or a borrowing company
+      whereClause = { assigneeId: user.employee.id };
     }
 
     const now = new Date();
@@ -69,6 +70,9 @@ export async function GET(req: NextRequest) {
           priority: true,
           status: true,
           dueDate: true,
+          organization: {
+            select: { id: true, name: true, code: true },
+          },
         },
       }),
     ]);

@@ -6,6 +6,7 @@ import { successResponse, errorResponse } from "@/lib/api-response";
 import { PasswordResetsStore } from "@/lib/password-resets-store";
 import { findRegisteredEmployee } from "@/lib/employee-directory";
 import { RateLimiter } from "@/lib/rate-limiter";
+import { resolvePublicAppUrl } from "@/lib/app-url";
 
 export async function POST(req: NextRequest) {
   try {
@@ -158,7 +159,7 @@ export async function POST(req: NextRequest) {
     } catch {}
 
     // 6. Forward Email to Designated HR of Company A or Company B
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "");
+    const appUrl = resolvePublicAppUrl(req);
     const hrActionUrl = `${appUrl}/app/hr/password-resets?requestId=${storedRequest.id}`;
 
     const hrEmailResult = await EmailService.sendPasswordResetAlertToHr({

@@ -49,6 +49,12 @@ interface TaskItem {
   relatedProjectId?: string | null;
   relatedClientId?: string | null;
   client?: { id: string; name: string; code: string } | null;
+  organization?: {
+    id: string;
+    name: string;
+    code: string;
+    primaryColor?: string | null;
+  } | null;
   creator: {
     id: string;
     firstName: string;
@@ -96,6 +102,9 @@ interface EmployeeOption {
   managerId?: string | null;
   manager?: { id: string; firstName?: string; lastName?: string } | null;
   user?: { email?: string; role?: { code?: string; name?: string; level?: number } | null } | null;
+  isCrossCompany?: boolean;
+  borrowedFromOrgName?: string | null;
+  borrowedUntil?: string | null;
 }
 
 // Roles considered leadership/executive — excluded from the Staff assignee window
@@ -328,7 +337,7 @@ export default function TasksPage() {
     const myEmpId = user?.employee?.id;
     if (isManager && myEmpId) {
       return nonExec.filter(
-        (e) => e.managerId === myEmpId || e.manager?.id === myEmpId
+        (e) => e.managerId === myEmpId || e.manager?.id === myEmpId || e.isCrossCompany === true
       );
     }
     return [];
@@ -353,7 +362,7 @@ export default function TasksPage() {
 
   const matchesSearch = useCallback(
     (e: EmployeeOption) =>
-      `${e.firstName} ${e.lastName} ${e.designation} ${e.department?.name || ""}`
+      `${e.firstName} ${e.lastName} ${e.designation} ${e.department?.name || ""} ${e.borrowedFromOrgName || ""}`
         .toLowerCase()
         .includes(assigneeSearch.toLowerCase()),
     [assigneeSearch]
@@ -371,7 +380,22 @@ export default function TasksPage() {
 
   const fetchEmployees = useCallback(async () => {
     const list = await fetchCrmEmployees(activeCompanyId || undefined);
-    setEmployees(list.map((e) => ({ id: e.id, firstName: e.firstName, lastName: e.lastName, designation: e.designation || "" })));
+    setEmployees(
+      list.map((e) => ({
+        id: e.id,
+        firstName: e.firstName,
+        lastName: e.lastName,
+        email: e.email,
+        designation: e.designation || "",
+        department: e.department || null,
+        managerId: e.managerId || null,
+        user: e.user || null,
+        isFree: e.isFree,
+        isCrossCompany: Boolean(e.isCrossCompany),
+        borrowedFromOrgName: e.borrowedFromOrgName || null,
+        borrowedUntil: e.borrowedUntil || null,
+      }))
+    );
   }, [activeCompanyId]);
 
   const fetchClients = useCallback(async () => {
@@ -947,9 +971,15 @@ export default function TasksPage() {
                           </p>
                         )}
 
-                        {/* Project / Client Tags */}
-                        {(t.relatedProjectId || t.relatedClientId || t.client) && (
+                        {/* Company / Project / Client Tags */}
+                        {(t.organization?.name || t.relatedProjectId || t.relatedClientId || t.client) && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                            {t.organization && (!activeCompanyId || t.organization.id !== activeCompanyId) && (
+                              <span className="inline-flex items-center gap-1 rounded bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">
+                                <Building className="h-2.5 w-2.5" />
+                                From: {t.organization.name}
+                              </span>
+                            )}
                             {t.relatedProjectId && (
                               <span className="inline-flex items-center gap-1 rounded bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-mono text-slate-400">
                                 <Tag className="h-2.5 w-2.5" />
@@ -1065,6 +1095,11 @@ export default function TasksPage() {
                         <span className="font-semibold text-slate-200 hover:text-blue-400">{t.title}</span>
                         <span className="text-[10px] text-slate-500">
                           Created by {t.creator.firstName} {t.creator.lastName}
+                          {t.organization && (!activeCompanyId || t.organization.id !== activeCompanyId) && (
+                            <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.2 text-[9px] font-semibold text-violet-300">
+                              • Assigned by {t.organization.name}
+                            </span>
+                          )}
                           {t.client?.name && ` • Client: ${t.client.name}`}
                         </span>
                       </div>
@@ -1185,6 +1220,29 @@ export default function TasksPage() {
                     {selectedTask.department?.name || "Corporate"}
                   </p>
                 </div>
+                {selectedTask.organization && (
+                  <div
+                    className={cn(
+                      "col-span-2 rounded-lg border p-3",
+                      !activeCompanyId || selectedTask.organization.id !== activeCompanyId
+                        ? "border-violet-500/40 bg-violet-950/30"
+                        : "border-slate-800/60 bg-slate-900/40"
+                    )}
+                  >
+                    <span className="text-[10px] text-slate-400 font-semibold uppercase flex items-center gap-1.5">
+                      <Building className="h-3 w-3 text-violet-400" />
+                      {!activeCompanyId || selectedTask.organization.id !== activeCompanyId
+                        ? "Assigning Company (Cross-Company Assignment)"
+                        : "Assigning Company"}
+                    </span>
+                    <p className="text-slate-100 font-semibold mt-0.5">
+                      {selectedTask.organization.name}{" "}
+                      <span className="text-[10px] font-mono text-violet-300">
+                        ({selectedTask.organization.code})
+                      </span>
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Discussion Thread */}
@@ -1343,6 +1401,11 @@ export default function TasksPage() {
                               <div className="flex-1 text-left min-w-0">
                                 <span className="font-semibold text-slate-100 truncate block">
                                   {selectedAssignee.firstName} {selectedAssignee.lastName}
+                                  {selectedAssignee.isCrossCompany && (
+                                    <span className="ml-1.5 rounded bg-violet-500/20 border border-violet-500/40 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">
+                                      Borrowed · {selectedAssignee.borrowedFromOrgName}
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="text-slate-400 text-[10px] truncate block">
                                   {selectedAssignee.designation}{selectedAssignee.department ? ` · ${selectedAssignee.department.name}` : ""}
@@ -1429,9 +1492,17 @@ export default function TasksPage() {
                                     >
                                       <span className="text-sm shrink-0">{emp.isFree ? "🟢" : "🟡"}</span>
                                       <div className="flex-1 text-left min-w-0">
-                                        <p className="font-medium truncate">{emp.firstName} {emp.lastName}</p>
+                                        <div className="flex items-center gap-1.5">
+                                          <p className="font-medium truncate">{emp.firstName} {emp.lastName}</p>
+                                          {emp.isCrossCompany && (
+                                            <span className="shrink-0 rounded bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">
+                                              Borrowed · {emp.borrowedFromOrgName}
+                                            </span>
+                                          )}
+                                        </div>
                                         <p className="text-[10px] text-slate-500 group-hover:text-slate-400 truncate">
                                           {emp.designation}{emp.department ? ` · ${emp.department.name}` : ""}
+                                          {emp.isCrossCompany && emp.borrowedUntil ? ` · Until ${new Date(emp.borrowedUntil).toLocaleDateString()}` : ""}
                                         </p>
                                       </div>
                                       {emp.isFree ? (

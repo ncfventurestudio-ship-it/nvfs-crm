@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { getCurrentUser, SessionManager, revokeUserSessions, isHrOrAdmin, isOfflineDevAuthEnabled, generateSecureTemporaryPassword } from "@/lib/auth";
 import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
+import { resolvePublicAppUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
@@ -347,7 +348,7 @@ export async function POST(req: NextRequest) {
       companyName: companyDisplayName,
       companyCode: resolvedCompanyCode,
       resetByName: hrOfficerName,
-      loginUrl: `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/login`,
+      loginUrl: `${resolvePublicAppUrl(req)}/login`,
     });
 
     // 6. In-App Notification & Audit Log

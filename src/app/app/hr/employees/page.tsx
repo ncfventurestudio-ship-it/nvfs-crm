@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -137,6 +137,7 @@ export default function EmployeeDirectoryPage() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const formAlertRef = useRef<HTMLDivElement | null>(null);
   const [isCustomDesignation, setIsCustomDesignation] = useState(false);
 
   // Delete Employee state
@@ -283,7 +284,8 @@ export default function EmployeeDirectoryPage() {
 
     try {
       const activeCode = (currentUser?.activeCompany?.code || "").toUpperCase() === "NAREE" ? "NF" : "NFVS";
-      const formUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/onboard?org=${activeCode}`;
+      const baseOrigin = typeof window !== "undefined" ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "");
+      const formUrl = `${baseOrigin}/onboard?org=${activeCode}`;
       const res = await fetch("/api/hr/pre-onboarding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -425,6 +427,34 @@ export default function EmployeeDirectoryPage() {
 
   const generatedIdPreview = `${companyPrefixPreview}-${joiningYearPreview}-${birthDayPreview}-${aadhaarLast4Preview}`;
 
+  const liveDuplicateMatch = useMemo(() => {
+    const emailInput = formData.email.trim().toLowerCase();
+    const firstInput = formData.firstName.trim().toLowerCase();
+    const lastInput = formData.lastName.trim().toLowerCase();
+    const phoneDigits = formData.phone.replace(/\D/g, "");
+
+    for (const emp of scopedEmployees) {
+      if (emailInput && (emp.email || "").trim().toLowerCase() === emailInput) {
+        return { emp, reason: `Corporate email '${formData.email.trim()}' is already in use` };
+      }
+      if (phoneDigits.length >= 7) {
+        const empDigits = (emp.phone || "").replace(/\D/g, "");
+        if (empDigits.length >= 7 && empDigits.slice(-10) === phoneDigits.slice(-10)) {
+          return { emp, reason: `Phone number matches an existing employee` };
+        }
+      }
+      if (
+        firstInput &&
+        lastInput &&
+        (emp.firstName || "").trim().toLowerCase() === firstInput &&
+        (emp.lastName || "").trim().toLowerCase() === lastInput
+      ) {
+        return { emp, reason: `Employee name '${formData.firstName.trim()} ${formData.lastName.trim()}' already exists` };
+      }
+    }
+    return null;
+  }, [scopedEmployees, formData.email, formData.firstName, formData.lastName, formData.phone]);
+
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
@@ -461,8 +491,17 @@ export default function EmployeeDirectoryPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreateLoading(true);
     setCreateError(null);
+
+    if (liveDuplicateMatch) {
+      const msg = `Duplicate employee blocked: ${liveDuplicateMatch.reason} (${liveDuplicateMatch.emp.firstName} ${liveDuplicateMatch.emp.lastName} · ${liveDuplicateMatch.emp.employeeNumber}).`;
+      setCreateError(msg);
+      formAlertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof window !== "undefined") window.alert(msg);
+      return;
+    }
+
+    setCreateLoading(true);
 
     try {
       const res = await fetch("/api/employees", {
@@ -522,7 +561,10 @@ export default function EmployeeDirectoryPage() {
         fetchEmployees();
       }
     } catch (err: any) {
-      setCreateError(err.message || "Error creating employee");
+      const errMsg = err.message || "Error creating employee";
+      setCreateError(errMsg);
+      formAlertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof window !== "undefined") window.alert(errMsg);
     } finally {
       setCreateLoading(false);
     }
@@ -1100,27 +1142,53 @@ export default function EmployeeDirectoryPage() {
         description="Establish corporate identity, reporting line, and CRM login credentials."
         size="lg"
         footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsDrawerOpen(false)}
-              disabled={createLoading}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleCreateSubmit}
-              isLoading={createLoading}
-            >
-              Create Employee Profile
-            </Button>
+          <div className="space-y-2.5">
+            {(createError || liveDuplicateMatch) && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+                <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>
+                  {createError ||
+                    `Duplicate Alert: ${liveDuplicateMatch!.reason} (${liveDuplicateMatch!.emp.firstName} ${liveDuplicateMatch!.emp.lastName} · ${liveDuplicateMatch!.emp.employeeNumber}).`}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsDrawerOpen(false)}
+                disabled={createLoading}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleCreateSubmit}
+                isLoading={createLoading}
+              >
+                Create Employee Profile
+              </Button>
+            </div>
           </div>
         }
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
+          <div ref={formAlertRef} />
+          {(createError || liveDuplicateMatch) && (
+            <div className="rounded-xl border border-rose-500/50 bg-rose-950/70 p-3.5 text-xs text-rose-100 flex items-start gap-2.5 shadow-sm">
+              <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold text-rose-300">
+                  {liveDuplicateMatch ? "Duplicate Employee Alert" : "Employee Creation Blocked"}
+                </div>
+                <p className="leading-relaxed">
+                  {createError ||
+                    `${liveDuplicateMatch!.reason} — existing record: ${liveDuplicateMatch!.emp.firstName} ${liveDuplicateMatch!.emp.lastName} (${liveDuplicateMatch!.emp.employeeNumber}, ${liveDuplicateMatch!.emp.email}).`}
+                </p>
+              </div>
+            </div>
+          )}
           {/* Onboarding Lifecycle Roadmap Card */}
           <div className="rounded-xl border border-blue-500/30 bg-blue-950/30 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-semibold text-blue-300">
@@ -1536,7 +1604,9 @@ export default function EmployeeDirectoryPage() {
               <input
                 type="text"
                 readOnly
-                value={`${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/onboard?org=${
+                value={`${
+                  typeof window !== "undefined" ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "")
+                }/onboard?org=${
                   (currentUser?.activeCompany?.code || "").toUpperCase() === "NAREE" ? "NF" : "NFVS"
                 }`}
                 className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono text-blue-300 select-all focus:outline-none"
@@ -1545,7 +1615,7 @@ export default function EmployeeDirectoryPage() {
                 variant={copiedLink ? "secondary" : "primary"}
                 size="sm"
                 onClick={() => {
-                  const appBase = (process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "");
+                  const appBase = typeof window !== "undefined" ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || "https://ncfvs.in").replace(/\/+$/, "");
                   const url = `${appBase}/onboard?org=${
                     (currentUser?.activeCompany?.code || "").toUpperCase() === "NAREE" ? "NF" : "NFVS"
                   }`;

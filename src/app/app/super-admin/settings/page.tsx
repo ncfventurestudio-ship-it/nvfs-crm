@@ -238,7 +238,7 @@ export default function PlatformSettingsPage() {
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
             <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              <span>Supabase PostgreSQL Direct Pool Active</span>
+              <span>Hostinger MySQL Primary Pool Active</span>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
               Multi-tenant point-in-time recovery (PITR) enabled. Continuous replication with automated daily snapshots at 00:00 UTC.

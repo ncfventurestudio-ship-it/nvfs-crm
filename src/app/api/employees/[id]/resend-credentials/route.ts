@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser, hashPassword, generateSecureTemporaryPassword, invalidateUserSessionCache, SessionManager, revokeUserSessions } from "@/lib/auth";
 import { enforceCompanyIsolation, TenantIsolationError } from "@/lib/scope-guard";
+import { resolvePublicAppUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { EmailService } from "@/services/email.service";
@@ -76,7 +77,7 @@ export async function POST(
       designation: employee.designation,
       roleName: employee.user?.role?.name || employee.user?.role?.code || "Staff Employee",
       employeeNumber: employee.employeeNumber,
-      loginUrl: `${(process.env.NEXT_PUBLIC_APP_URL || "https://nfventurestudio.netlify.app").replace(/\/+$/, "")}/login`,
+      loginUrl: `${resolvePublicAppUrl(req)}/login`,
     });
 
     await AuditService.logMutation({

@@ -4,7 +4,18 @@ export interface CrmEmployeeOption {
   id: string;
   firstName: string;
   lastName: string;
+  email?: string;
   designation?: string | null;
+  departmentId?: string | null;
+  organizationId?: string;
+  managerId?: string | null;
+  department?: { id?: string; name: string; code?: string } | null;
+  organization?: { id: string; name: string; code: string } | null;
+  user?: { email?: string; role?: { code?: string; name?: string; level?: number } | null } | null;
+  isFree?: boolean;
+  isCrossCompany?: boolean;
+  borrowedFromOrgName?: string | null;
+  borrowedUntil?: string | null;
 }
 
 export interface CrmClientOption {
