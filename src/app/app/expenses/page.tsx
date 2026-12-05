@@ -84,7 +84,7 @@ export default function MyExpensesPage() {
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
-        title="My Expenses"
+        title="Expense Management"
         description="Submit, track, and manage your out-of-pocket business expenses."
         badge={
           <Badge variant="gold" size="sm" className="gap-1">

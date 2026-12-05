@@ -728,15 +728,42 @@ export class EmployeeOnboardingService {
         employee.user
       );
 
+      const hasCorePersonal = Boolean(
+        employee.firstName &&
+          employee.lastName &&
+          updatedProfile.dateOfBirth &&
+          updatedProfile.gender
+      );
+      const hasCoreContact = Boolean(
+        (employee.phone || updatedProfile.alternatePhone) &&
+          updatedProfile.currentAddress &&
+          updatedProfile.city &&
+          updatedProfile.state &&
+          updatedProfile.postalCode
+      );
+      const hasCoreEmergency = Boolean(
+        (updatedProfile.primaryContactName || employee.emergencyContact) &&
+          updatedProfile.primaryContactPhone &&
+          updatedProfile.primaryContactRelation
+      );
+      const hasAppropriateProfile =
+        hasCorePersonal && hasCoreContact && hasCoreEmergency;
+
       // Determine appropriate onboarding lifecycle state
       let nextOnboardingStatus = employee.onboardingStatus;
-      if (employee.onboardingStatus === "PENDING_PROFILE") {
-        if (completion.totalScore >= 70) {
-          nextOnboardingStatus = "PENDING_VERIFICATION";
-        }
-      } else if (employee.onboardingStatus === "PENDING_VERIFICATION") {
-        if (completion.allDocumentsVerified && completion.canApprove) {
+      if (
+        employee.onboardingStatus === "PENDING_PROFILE" ||
+        employee.onboardingStatus === "REJECTED" ||
+        employee.onboardingStatus === "PENDING_VERIFICATION"
+      ) {
+        if (
+          hasAppropriateProfile ||
+          (payload?.submitForApproval === true && completion.totalScore >= 50) ||
+          completion.totalScore >= 70
+        ) {
           nextOnboardingStatus = "PENDING_APPROVAL";
+        } else if (employee.onboardingStatus === "REJECTED") {
+          nextOnboardingStatus = "PENDING_PROFILE";
         }
       }
 
@@ -747,6 +774,46 @@ export class EmployeeOnboardingService {
           onboardingStatus: nextOnboardingStatus,
         },
       });
+
+      if (employee.userId) {
+        invalidateUserSessionCache(employee.userId);
+      }
+
+      // Notify HR / Admin / CEO in the organization when employee submits profile for approval
+      if (
+        nextOnboardingStatus === "PENDING_APPROVAL" &&
+        employee.onboardingStatus !== "PENDING_APPROVAL" &&
+        employee.organizationId
+      ) {
+        try {
+          const hrReviewers = await db.user.findMany({
+            where: {
+              isActive: true,
+              role: { code: { in: ["HR", "ADMIN", "CEO"] } },
+              OR: [
+                { employee: { organizationId: employee.organizationId } },
+                { memberships: { some: { organizationId: employee.organizationId, status: "ACTIVE" } } },
+              ],
+            },
+            select: { id: true },
+          });
+
+          const fullName = `${employee.firstName} ${employee.lastName}`.trim();
+          await Promise.all(
+            hrReviewers.map((reviewer) =>
+              NotificationService.create({
+                organizationId: employee.organizationId,
+                userId: reviewer.id,
+                type: "ONBOARDING_APPROVAL",
+                title: `Profile Submitted: ${fullName}`,
+                message: `${fullName} (${employee.employeeNumber}) has completed their onboarding profile (${completion.totalScore}%) and is awaiting HR acceptance & approval.`,
+                priority: "HIGH",
+                actionUrl: `/app/hr/employees/${employee.id}`,
+              }).catch(() => {})
+            )
+          );
+        } catch {}
+      }
 
       if (actorUserId) {
         await AuditService.logMutation({
@@ -1077,7 +1144,34 @@ export class EmployeeOnboardingService {
             },
             data: { status: "ACTIVE" },
           }).catch(() => {});
+
+          invalidateUserSessionCache(employee.userId);
+
+          await NotificationService.create({
+            organizationId: employee.organizationId,
+            userId: employee.userId,
+            type: "ONBOARDING_APPROVED",
+            title: "Profile Accepted & Approved!",
+            message: `Your employee profile has been accepted and approved by ${approverName}. Full CRM dashboard access is now unlocked.`,
+            priority: "HIGH",
+            actionUrl: "/app/overview",
+          }).catch(() => {});
         }
+
+        await AuditService.logMutation({
+          actorId: approverUserId,
+          organizationId: employee.organizationId,
+          action: "EMPLOYEE_ONBOARDING_APPROVED",
+          entity: "Employee",
+          entityId: employeeId,
+          newValue: {
+            employmentStatus: "ACTIVE",
+            onboardingStatus: "COMPLETED",
+            approvedBy: approverName,
+            approvalNotes,
+          },
+          metadata: { source: "hr_approval" },
+        }).catch(() => {});
 
         return updatedEmployee;
       }
@@ -1094,6 +1188,65 @@ export class EmployeeOnboardingService {
       profileCompletion: 100,
     });
     return updated;
+  }
+
+  /**
+   * HR Rejection / Request Changes Step: Returns profile to employee for corrections
+   */
+  static async rejectEmployeeOnboarding(
+    employeeId: string,
+    reviewerUserId: string,
+    reviewerName: string,
+    rejectionNotes: string = "Please review and update your profile details and resubmit."
+  ) {
+    try {
+      const employee = await db.employee.findUnique({
+        where: { id: employeeId },
+        select: { id: true, userId: true, organizationId: true },
+      });
+
+      if (employee) {
+        const updatedEmployee = await db.employee.update({
+          where: { id: employeeId },
+          data: {
+            onboardingStatus: "REJECTED",
+            approvalNotes: rejectionNotes,
+          },
+        });
+
+        if (employee.userId) {
+          invalidateUserSessionCache(employee.userId);
+          await NotificationService.create({
+            organizationId: employee.organizationId,
+            userId: employee.userId,
+            type: "ONBOARDING_CHANGES_REQUESTED",
+            title: "Profile Updates Requested by HR",
+            message: `${reviewerName} requested updates to your onboarding profile: ${rejectionNotes}`,
+            priority: "HIGH",
+            actionUrl: "/app/profile",
+          }).catch(() => {});
+        }
+
+        await AuditService.logMutation({
+          actorId: reviewerUserId,
+          organizationId: employee.organizationId,
+          action: "EMPLOYEE_ONBOARDING_REJECTED",
+          entity: "Employee",
+          entityId: employeeId,
+          newValue: { onboardingStatus: "REJECTED", approvalNotes: rejectionNotes },
+          metadata: { source: "hr_approval" },
+        }).catch(() => {});
+
+        return updatedEmployee;
+      }
+    } catch (e: any) {
+      console.warn(`[rejectEmployeeOnboarding] Database failed (${e.message}), updating in EmployeeStore.`);
+    }
+
+    return EmployeeStore.update(employeeId, {
+      onboardingStatus: "REJECTED",
+      approvalNotes: rejectionNotes,
+    });
   }
 
   /**

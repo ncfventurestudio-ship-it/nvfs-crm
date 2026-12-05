@@ -180,7 +180,7 @@ export default function ExpensesPage() {
                 scope === "my" ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              My Claims
+              Submitted Claims
             </button>
           </div>
 

@@ -17,7 +17,7 @@ const PAYROLL_LINKS = [
   { label: "Payroll Runs", href: "/app/payroll/periods", icon: CalendarCheck2, exact: false },
   { label: "Salary Structures", href: "/app/payroll/structures", icon: Layers, exact: false },
   { label: "Employee Salaries", href: "/app/payroll/employee-salaries", icon: Users, exact: false },
-  { label: "My Payslips", href: "/app/payroll/my-payslips", icon: FileText, exact: false },
+  { label: "Payslips", href: "/app/payroll/my-payslips", icon: FileText, exact: false },
 ];
 
 export function PayrollNav() {

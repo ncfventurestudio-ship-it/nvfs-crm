@@ -443,7 +443,7 @@ export default function CrmCockpitPage() {
                 scope === "my" ? "bg-blue-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
               )}
             >
-              My Records
+              Assigned Records
             </button>
             <button
               onClick={() => setScope("department")}

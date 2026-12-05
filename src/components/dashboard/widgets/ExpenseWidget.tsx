@@ -55,7 +55,7 @@ export function ExpenseWidget({ initialSummary }: ExpenseWidgetProps = {}) {
             <IndianRupee className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">My Expenses</h3>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Expense Claims</h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Claims & reimbursements</p>
           </div>
         </div>

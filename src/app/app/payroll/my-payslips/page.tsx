@@ -61,7 +61,7 @@ export default function MyPayslipsPage() {
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
-        title="My Salary & Payslips"
+        title="Salary & Payslips"
         description="Confidential self-service access to your personal compensation history."
         badge={
           <Badge variant="gold" size="sm" className="gap-1">

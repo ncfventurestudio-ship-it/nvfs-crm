@@ -163,6 +163,9 @@ export class AuthService {
             organizationId: user.employee.organization.id,
             companyId: user.employee.organization.id,
             companyName: user.employee.organization.name,
+            employmentStatus: user.employee.employmentStatus,
+            onboardingStatus: user.employee.onboardingStatus,
+            profileCompletion: user.employee.profileCompletion,
           }
         : null,
       permissions: user.role.rolePermissions ? user.role.rolePermissions.map((rp: any) => rp.permission.code) : [],

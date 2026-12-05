@@ -27,6 +27,14 @@ export default async function AppOverviewPage() {
     return null;
   }
 
+  if (
+    user.roleCode !== "SUPER_ADMIN" &&
+    user.employee?.onboardingStatus &&
+    user.employee.onboardingStatus !== "COMPLETED"
+  ) {
+    redirect("/app/profile");
+  }
+
   const rawDesignation = (user.employee?.designation || "").trim().toLowerCase();
   const isAccountant =
     rawDesignation.includes("accountant") ||
@@ -78,7 +86,7 @@ export default async function AppOverviewPage() {
             </span>
             <Badge variant="gold" size="sm" className="gap-1">
               <Sparkles className="h-3 w-3 text-amber-500" />
-              <span>MY WORKSPACE</span>
+              <span>WORKSPACE</span>
             </Badge>
           </div>
         }
@@ -123,7 +131,7 @@ export default async function AppOverviewPage() {
           <div className="flex items-center gap-2">
             <Users className="h-5 w-5 text-blue-600 dark:text-amber-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              {isDeptHead ? "Department & Team Workload" : "My Team Workload"}
+              {isDeptHead ? "Department & Team Workload" : "Team Workload"}
             </h2>
             <Badge variant="info" size="sm">
               {isDeptHead ? "Department Scope" : "Team Scope"}

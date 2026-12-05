@@ -253,7 +253,7 @@ export default function HrPasswordResetsPage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            My Company
+            Active Company
           </button>
           <button
             onClick={() => setCompanyScope("NFVS")}

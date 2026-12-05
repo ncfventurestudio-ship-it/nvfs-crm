@@ -55,6 +55,7 @@ export default async function AppHrDashboardPage() {
   let policies: any[] = [];
   let allCompanyEmployeesRaw: any[] = [];
   let initialJobsRaw: any[] = [];
+  let pendingOnboardingEmployees: any[] = [];
 
   try {
     [
@@ -65,6 +66,7 @@ export default async function AppHrDashboardPage() {
       policies,
       allCompanyEmployeesRaw,
       initialJobsRaw,
+      pendingOnboardingEmployees,
     ] = await Promise.all([
       db.employee.findMany({
         where: { organizationId: companyId },
@@ -128,6 +130,19 @@ export default async function AppHrDashboardPage() {
         orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
       }),
       HrJobService.listAssignedJobs(user).catch(() => []),
+      companyId
+        ? db.employee.findMany({
+            where: {
+              organizationId: companyId,
+              onboardingStatus: { not: "COMPLETED" },
+            },
+            include: {
+              department: true,
+              profile: true,
+            },
+            orderBy: { updatedAt: "desc" },
+          })
+        : Promise.resolve([]),
     ]);
   } catch (err: any) {
     console.warn("[HR Dashboard] Database query failed (cloud database paused):", err.message);
@@ -269,6 +284,84 @@ export default async function AppHrDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Pending Employee Profile Approvals Section */}
+      {pendingOnboardingEmployees.length > 0 && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/10 dark:bg-[#0c1625] p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                <UserCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  Pending Employee Profile Approvals
+                  <span className="rounded-full bg-amber-400 text-slate-950 px-2 py-0.5 text-[10px] font-bold">
+                    {pendingOnboardingEmployees.length} Pending
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Review submitted employee profile details and click Accept &amp; Approve to unlock their dashboard.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/app/hr/employees?tab=approvals"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors shadow-sm"
+            >
+              <span>Open HR Approval Queue</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingOnboardingEmployees.map((emp: any) => {
+              const prof = emp.profile || {};
+              const isSubmitted = emp.onboardingStatus === "PENDING_APPROVAL";
+              return (
+                <Link
+                  key={emp.id}
+                  href={`/app/hr/employees/${emp.id}`}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 hover:border-emerald-500/40 transition-all space-y-2.5 block"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {emp.firstName} {emp.lastName}{" "}
+                        <span className="font-mono text-[10px] text-blue-400">({emp.employeeNumber})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {emp.designation} &bull; {emp.department?.name || "General"} &bull; {emp.email}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        isSubmitted
+                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                          : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                      }`}
+                    >
+                      {isSubmitted ? "Profile Submitted" : emp.onboardingStatus}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div>Phone: <span className="text-slate-300 font-mono">{emp.phone || "—"}</span></div>
+                    <div>City: <span className="text-slate-300">{prof.city || "—"}</span></div>
+                    <div>Bank: <span className="text-slate-300">{prof.bankName || "—"}</span></div>
+                    <div>Completion: <span className="text-emerald-400 font-mono font-bold">{emp.profileCompletion || 20}%</span></div>
+                  </div>
+
+                  <div className="flex items-center justify-end text-[11px] font-semibold text-emerald-400 gap-1">
+                    <span>Review All Details &amp; Accept / Approve</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Dedicated HR Employee Job & Task Assignment Center */}
       <HrJobAssignmentCenter

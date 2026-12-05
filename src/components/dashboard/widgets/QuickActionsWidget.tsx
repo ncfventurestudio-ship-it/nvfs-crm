@@ -58,7 +58,7 @@ export function QuickActionsWidget({ permissions = [], roleLevel = 10 }: QuickAc
         ]
       : [
           {
-            title: "View My Payslips",
+            title: "Salary & Payslips",
             href: "/app/payroll/my-payslips",
             icon: FileCheck,
             color: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800",

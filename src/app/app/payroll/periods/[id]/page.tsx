@@ -43,7 +43,7 @@ export default async function PayrollPeriodConsolePage({
         </p>
         <Link href="/app/payroll/my-payslips">
           <Button variant="outline" className="border-slate-700 text-slate-200">
-            View My Personal Payslips
+            View Payslips Portal
           </Button>
         </Link>
       </div>

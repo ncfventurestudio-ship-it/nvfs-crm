@@ -319,20 +319,20 @@ export function Sidebar() {
     role === "CHAIRPERSON";
 
   navGroups.push({
-    groupName: "MY WORKSPACE",
+    groupName: "WORKSPACE",
     items: [
       { title: "Workspace Overview", href: "/app/overview", icon: LayoutDashboard },
       { title: "My Profile", href: "/app/profile", icon: User },
       ...(isExecutiveOrAdmin ? [{ title: "Employee Directory", href: "/app/hr/employees", icon: Users }] : []),
-      { title: "My Tasks", href: "/app/tasks", icon: CheckSquare },
-      { title: "My Attendance", href: "/app/hr/attendance", icon: Clock },
+      { title: "Task Management", href: "/app/tasks", icon: CheckSquare },
+      { title: "Attendance Tracking", href: "/app/hr/attendance", icon: Clock },
       {
-        title: isExecutiveOrAdmin ? "Leave Management" : "My Leave",
+        title: "Leave Management",
         href: "/app/hr/leaves",
         icon: isExecutiveOrAdmin ? CalendarCheck : Calendar,
       },
-      { title: "My Salary & Payslips", href: "/app/payroll/my-payslips", icon: FileCheck },
-      { title: "My Documents", href: "/app/documents", icon: FileText },
+      { title: "Salary & Payslips", href: "/app/payroll/my-payslips", icon: FileCheck },
+      { title: "Document Vault", href: "/app/documents", icon: FileText },
       { title: "Request Center", href: "/app/requests", icon: FileText },
       { title: "Communications", href: "/app/communications", icon: MessageSquare },
       { title: "Calendar", href: "/app/calendar", icon: Calendar },

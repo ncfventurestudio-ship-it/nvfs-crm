@@ -30,7 +30,7 @@ export default async function PayslipDocumentPage({
           href="/app/payroll/my-payslips"
           className="inline-block px-4 py-2 bg-blue-600 text-white rounded text-xs"
         >
-          Back to My Payslips
+          Back to Payslips
         </Link>
       </div>
     );

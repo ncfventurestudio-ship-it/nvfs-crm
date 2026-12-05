@@ -13,7 +13,7 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   },
   {
     key: "account",
-    label: "My Account",
+    label: "Account Settings",
     description: "Personal profile, preferences, password, active sessions, and data export",
     group: "GENERAL",
     iconName: "User",

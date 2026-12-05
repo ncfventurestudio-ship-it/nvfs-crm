@@ -46,7 +46,7 @@ export default function MyProjectsPage() {
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
-        title="My Projects"
+        title="Project Portfolio"
         description="Active operations and project initiatives assigned to you."
         badge={
           <Badge variant="gold" size="sm" className="gap-1">

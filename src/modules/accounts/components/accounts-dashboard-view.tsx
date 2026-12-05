@@ -295,7 +295,7 @@ export function AccountsDashboardView({
             )}
           >
             <Users className="h-3.5 w-3.5" />
-            <span>My Employee Workspace</span>
+            <span>Employee Workspace</span>
           </button>
         </div>
 
@@ -313,14 +313,14 @@ export function AccountsDashboardView({
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 hover:border-blue-500/40 hover:text-blue-500 transition-colors"
           >
             <CheckSquare className="h-3.5 w-3.5 text-blue-500" />
-            <span>My Tasks</span>
+            <span>Task Management</span>
           </Link>
           <Link
             href="/app/payroll/my-payslips"
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 hover:border-blue-500/40 hover:text-blue-500 transition-colors"
           >
             <IndianRupee className="h-3.5 w-3.5 text-amber-500" />
-            <span>My Payslips</span>
+            <span>Salary & Payslips</span>
           </Link>
         </div>
       </div>

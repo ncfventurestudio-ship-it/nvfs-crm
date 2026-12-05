@@ -119,6 +119,9 @@ export interface AuthenticatedUser {
     workMode?: string;
     location?: string;
     employmentType?: string;
+    employmentStatus?: string;
+    onboardingStatus?: string;
+    profileCompletion?: number;
   } | null;
   permissions: string[];
 }

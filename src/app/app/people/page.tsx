@@ -106,7 +106,7 @@ export default function CompanyPeoplePage() {
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
             }`}
           >
-            My Team
+            Team Directory
           </button>
         </div>
 

@@ -128,7 +128,7 @@ export default async function PayrollOverviewPage() {
               <Link href={`/app/payroll/payslips/${myLatestPayslip.id}`}>
                 <Button size="sm" variant="outline" className="border-slate-700 hover:bg-slate-800 text-slate-200 gap-1.5">
                   <FileText className="h-4 w-4 text-emerald-400" />
-                  My Latest Payslip
+                  Latest Payslip
                 </Button>
               </Link>
             )}
@@ -290,7 +290,7 @@ export default async function PayrollOverviewPage() {
                   <Badge variant="success">Self-Service</Badge>
                 </div>
                 <h4 className="text-sm font-semibold text-white mt-3 group-hover:text-emerald-400 transition-colors">
-                  My Monthly Payslips
+                  Monthly Payslips
                 </h4>
                 <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                   Access historical monthly payslip statements, earnings breakdowns, and direct PDF/print export.
@@ -311,7 +311,7 @@ export default async function PayrollOverviewPage() {
                 <div>
                   <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
                     <IndianRupee className="h-4 w-4 text-emerald-400" />
-                    My Compensation Package
+                    Compensation Package
                   </h3>
                   <p className="text-[11px] text-slate-400 font-mono mt-0.5">
                     {mySalaryAssignment.salaryStructure.name}

@@ -375,7 +375,7 @@ export default function LeavesPage() {
               }`}
             >
               <CalendarDays className="h-4 w-4" />
-              My Leaves & Balances
+              Leave Balances & Requests
             </button>
 
             <button

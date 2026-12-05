@@ -70,7 +70,7 @@ export function TaskSummaryWidget({ employeeId, scope = "SELF", initialData }: T
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              {scope === "TEAM" ? "Team Tasks" : scope === "DEPARTMENT" ? "Department Tasks" : "My Tasks"}
+              {scope === "TEAM" ? "Team Tasks" : scope === "DEPARTMENT" ? "Department Tasks" : "Task Management"}
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Assigned workload overview</p>
           </div>

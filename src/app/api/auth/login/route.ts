@@ -113,8 +113,14 @@ export async function POST(req: NextRequest) {
       designation.includes("accounts") ||
       (user.roleCode as string) === "ACCOUNTANT";
 
+    const requiresOnboarding =
+      user.roleCode !== "SUPER_ADMIN" &&
+      Boolean(user.employee?.onboardingStatus && user.employee.onboardingStatus !== "COMPLETED");
+
     const targetDashboard =
-      isAccountant
+      requiresOnboarding
+        ? "/app/profile"
+        : isAccountant
         ? "/app/accounts"
         : user.roleCode === "SUPER_ADMIN"
           ? "/app/super-admin"

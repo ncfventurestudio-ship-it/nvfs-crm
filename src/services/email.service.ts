@@ -273,17 +273,17 @@ export class EmailService {
         </div>
       </div>
 
-      <div class="action-container">
-        <a href="${loginUrl}" target="_blank" class="btn">Sign In to CRM Portal &rarr;</a>
+      <div className="action-container">
+        <a href="${loginUrl}" target="_blank" class="btn">Move to CRM &rarr;</a>
       </div>
 
       <div class="next-steps">
         <h3>Action Required: Onboarding Next Steps</h3>
         <ol>
-          <li>Open the CRM Login Portal using the button above or visit <a href="${loginUrl}">${loginUrl}</a>.</li>
+          <li>Click <strong>Move to CRM</strong> above or visit <a href="${loginUrl}">${loginUrl}</a>.</li>
           <li>Log in using your corporate email (<strong>${employeeEmail}</strong>) and assigned password.</li>
-          <li>Navigate to your <strong>Profile Dossier</strong> and complete your 10-section verification (personal, emergency, bank, and compliance documents).</li>
-          <li>After submitting your details, HR will review and activate your full platform privileges.</li>
+          <li>You will first be directed to the <strong>Profile Filling Section</strong> — complete your required personal, contact, emergency, and bank details and click <strong>Save</strong>.</li>
+          <li>Once saved, all your details will be reviewed in the HR panel. After HR clicks <strong>Accept &amp; Approve</strong>, your full CRM dashboard will be unlocked.</li>
         </ol>
       </div>
 
@@ -425,7 +425,7 @@ ${companyName} HR & Operations Team
         <ul style="font-size: 12px; color: #cbd5e1; margin: 0; padding-left: 20px; line-height: 1.7;">
           <li>Full Legal Name &amp; Contact Details</li>
           <li>Date of Birth (Used for your official Employee ID)</li>
-          <li>12-Digit Aadhaar Card Number</li>
+          <li>Aadhaar Card Number (Optional)</li>
           <li>Residential Address &amp; Emergency Contact</li>
         </ul>
       </div>

@@ -11,7 +11,7 @@ const candidateSubmissionSchema = z.object({
   email: z.string().email("A valid email address is required"),
   phone: z.string().optional(),
   dateOfBirth: z.string().min(1, "Date of birth is required"),
-  aadhaarNumber: z.string().min(4, "Aadhaar number is required"),
+  aadhaarNumber: z.string().optional().nullable(),
   gender: z.string().optional(),
   maritalStatus: z.string().optional(),
   bloodGroup: z.string().optional(),

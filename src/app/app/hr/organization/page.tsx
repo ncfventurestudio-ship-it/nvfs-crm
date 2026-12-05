@@ -49,7 +49,7 @@ export default async function OrganizationHierarchyPage() {
               href="/app/hr"
               className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors shadow-sm"
             >
-              <span>Go to My Personal HR Portal</span>
+              <span>Go to HR Workspace Portal</span>
             </Link>
           </div>
         </Card>

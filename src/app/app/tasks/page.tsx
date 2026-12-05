@@ -602,7 +602,7 @@ export default function TasksPage() {
               ? "Company Tasks & Activity"
               : isManager
               ? "Team Tasks & Activity"
-              : "My Tasks & Activity"
+              : "Task Management & Activity"
           }
           description={
             isSuperAdmin || isExecutive
@@ -653,14 +653,14 @@ export default function TasksPage() {
             {(isLeaderOrExec
               ? [
                   { id: "all", label: "All Tasks" },
-                  { id: "my", label: "My Tasks" },
+                  { id: "my", label: "Assigned Tasks" },
                   { id: "today", label: "Today" },
                   { id: "upcoming", label: "Upcoming" },
                   { id: "overdue", label: "Overdue" },
                   { id: "completed", label: "Completed" },
                 ]
               : [
-                  { id: "my", label: "My Tasks" },
+                  { id: "my", label: "Assigned Tasks" },
                   { id: "today", label: "Today" },
                   { id: "upcoming", label: "Upcoming" },
                   { id: "overdue", label: "Overdue" },
@@ -698,8 +698,8 @@ export default function TasksPage() {
                 className="h-7 rounded border border-slate-800 bg-slate-900 px-2 text-xs text-slate-300 focus:border-blue-500 focus:outline-none"
               >
                 <option value="all">Entire Organization</option>
-                <option value="my">My Assigned</option>
-                <option value="department">My Department</option>
+                <option value="my">Assigned to Me</option>
+                <option value="department">Department Scope</option>
               </select>
             ) : isManager ? (
               <select
@@ -710,12 +710,12 @@ export default function TasksPage() {
                 }}
                 className="h-7 rounded border border-slate-800 bg-slate-900 px-2 text-xs text-slate-300 focus:border-blue-500 focus:outline-none"
               >
-                <option value="all">My Direct Line Team</option>
-                <option value="my">My Assigned Tasks Only</option>
+                <option value="all">Direct Line Team</option>
+                <option value="my">Assigned Tasks Only</option>
               </select>
             ) : (
               <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 border border-blue-500/20 px-2.5 py-0.5 text-xs text-blue-400 font-medium">
-                My Assigned Tasks
+                Assigned Tasks
               </span>
             )}
           </div>

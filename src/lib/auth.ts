@@ -371,6 +371,9 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         workMode: activeEmployee.workMode,
         location: activeEmployee.location,
         employmentType: activeEmployee.employmentType,
+        employmentStatus: activeEmployee.employmentStatus,
+        onboardingStatus: activeEmployee.onboardingStatus,
+        profileCompletion: activeEmployee.profileCompletion,
       };
     } else if (activeCompanySummary) {
       // Synthesize an active profile scoped to this active company

@@ -468,7 +468,7 @@ export function AnnouncementsView() {
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
                   <option value="ALL">Entire Organization</option>
-                  <option value="DEPARTMENT">My Department</option>
+                  <option value="DEPARTMENT">Department Scope</option>
                   <option value="ROLE">Management & Leads</option>
                 </select>
               </div>

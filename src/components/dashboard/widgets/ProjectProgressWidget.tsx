@@ -51,7 +51,7 @@ export function ProjectProgressWidget({ initialProjects }: ProjectProgressWidget
             <Layers className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">My Active Projects</h3>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Active Projects</h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Projects you participate in</p>
           </div>
         </div>

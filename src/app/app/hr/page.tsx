@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/layout/page-header";
@@ -28,6 +29,14 @@ export const dynamic = "force-dynamic";
 
 export default async function HRModulePage() {
   const user = await getCurrentUser();
+  if (
+    user &&
+    user.roleCode !== "SUPER_ADMIN" &&
+    user.employee?.onboardingStatus &&
+    user.employee.onboardingStatus !== "COMPLETED"
+  ) {
+    redirect("/app/profile");
+  }
   const orgId = user?.employee?.organizationId || "";
 
   // 1. Fetch live metrics

@@ -42,6 +42,10 @@ import {
   Clock,
   AlertCircle,
   FileText,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  LogIn,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { HrNav } from "@/modules/hr/components/hr-nav";
@@ -193,11 +197,46 @@ export default function EmployeeDirectoryPage() {
     immediateActive: false,
   });
 
-  // Pre-onboarding Candidate Submissions state
-  const [activeTab, setActiveTab] = useState<"directory" | "submissions">("directory");
+  // Pre-onboarding Candidate Submissions & Approvals state
+  const [activeTab, setActiveTab] = useState<"directory" | "approvals" | "submissions">("directory");
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
   const [selectedSubmission, setSelectedSubmission] = useState<any | null>(null);
+
+  // Newly created employee credentials modal state ("Move to CRM")
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    id: string;
+    employeeNumber: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    designation: string;
+    assignedPassword: string | null;
+    emailDispatched?: boolean;
+    emailSimulated?: boolean;
+  } | null>(null);
+  const [showCreatedPassword, setShowCreatedPassword] = useState(true);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [movingToCrm, setMovingToCrm] = useState(false);
+
+  // HR Pending Approval Review Modal state
+  const [reviewTarget, setReviewTarget] = useState<any | null>(null);
+  const [reviewDossier, setReviewDossier] = useState<any | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [approvalActionLoading, setApprovalActionLoading] = useState<string | null>(null);
+  const [approvalNoteInput, setApprovalNoteInput] = useState(
+    "All employee details reviewed and accepted by HR."
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab");
+      if (tabParam === "approvals" || tabParam === "submissions" || tabParam === "directory") {
+        queueMicrotask(() => setActiveTab(tabParam));
+      }
+    }
+  }, []);
 
   // Candidate Link Share Modal state
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -377,13 +416,20 @@ export default function EmployeeDirectoryPage() {
     );
   });
 
-  // Split into leadership and staff
+  // Split into leadership, staff, and pending approvals
   const leadershipList = scopedEmployees.filter(
     (e) => LEADERSHIP_ROLE_CODES.has(e.user?.role?.code || "")
   );
   const staffList = scopedEmployees.filter(
     (e) => !LEADERSHIP_ROLE_CODES.has(e.user?.role?.code || "")
   );
+  const pendingApprovalsList = (() => {
+    const rank = (s?: string) =>
+      s === "PENDING_APPROVAL" ? 0 : s === "PENDING_VERIFICATION" ? 1 : s === "REJECTED" ? 2 : 3;
+    return scopedEmployees
+      .filter((e) => (e.onboardingStatus && e.onboardingStatus !== "COMPLETED") || e.employmentStatus !== "ACTIVE")
+      .sort((a, b) => rank(a.onboardingStatus) - rank(b.onboardingStatus));
+  })();
   const staffTotalPages = Math.max(1, Math.ceil(staffList.length / 10));
   const safePage = Math.min(Math.max(1, page), staffTotalPages);
   const displayedStaff = staffList.slice((safePage - 1) * 10, safePage * 10);
@@ -415,7 +461,7 @@ export default function EmployeeDirectoryPage() {
     }
   }
 
-  let aadhaarLast4Preview = "XXXX";
+  let aadhaarLast4Preview = "AUTO";
   if (formData.aadhaarNumber) {
     const digits = formData.aadhaarNumber.replace(/\D/g, "");
     if (digits.length >= 4) {
@@ -556,10 +602,20 @@ export default function EmployeeDirectoryPage() {
       }
 
       if (createdEmp?.id) {
-        window.location.href = `/app/hr/employees/${createdEmp.id}?newlyCreated=true`;
-      } else {
-        fetchEmployees();
+        setCreatedCredentials({
+          id: createdEmp.id,
+          employeeNumber: createdEmp.employeeNumber,
+          firstName: createdEmp.firstName,
+          lastName: createdEmp.lastName,
+          email: createdEmp.email,
+          designation: createdEmp.designation,
+          assignedPassword: createdEmp.assignedPassword || null,
+          emailDispatched: createdEmp.emailDispatched,
+          emailSimulated: createdEmp.emailSimulated,
+        });
+        setShowCreatedPassword(true);
       }
+      fetchEmployees();
     } catch (err: any) {
       const errMsg = err.message || "Error creating employee";
       setCreateError(errMsg);
@@ -567,6 +623,78 @@ export default function EmployeeDirectoryPage() {
       if (typeof window !== "undefined") window.alert(errMsg);
     } finally {
       setCreateLoading(false);
+    }
+  };
+
+  const handleCopyValue = (key: string, val: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(val);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField(null), 2000);
+    }
+  };
+
+  const handleMoveToCrm = async () => {
+    if (!createdCredentials) return;
+    try {
+      setMovingToCrm(true);
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      window.location.href = `/login?email=${encodeURIComponent(createdCredentials.email)}`;
+    } catch {
+      window.location.href = `/login?email=${encodeURIComponent(createdCredentials.email)}`;
+    }
+  };
+
+  const handleOpenReviewModal = async (emp: any) => {
+    setReviewTarget(emp);
+    setReviewDossier(null);
+    setApprovalNoteInput("All employee details reviewed and accepted by HR.");
+    try {
+      setReviewLoading(true);
+      const res = await fetch(`/api/employees/${emp.id}/profile`, {
+        headers: currentUser?.activeCompany?.id
+          ? { "x-company-id": currentUser.activeCompany.id }
+          : {},
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setReviewDossier(json.data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch employee profile details:", err);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const handleApproveFromHrPanel = async (empId: string, action: "APPROVE" | "REJECT" = "APPROVE") => {
+    try {
+      setApprovalActionLoading(empId);
+      const res = await fetch(`/api/employees/${empId}/approve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(currentUser?.activeCompany?.id ? { "x-company-id": currentUser.activeCompany.id } : {}),
+        },
+        body: JSON.stringify({
+          action,
+          approvalNotes:
+            action === "APPROVE"
+              ? approvalNoteInput || "Employee profile accepted and approved by HR."
+              : "Please review and update your profile details and resubmit.",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Failed to process approval");
+      }
+      setReviewTarget(null);
+      setReviewDossier(null);
+      await fetchEmployees();
+    } catch (err: any) {
+      if (typeof window !== "undefined") window.alert(err.message || "Failed to update approval status");
+    } finally {
+      setApprovalActionLoading(null);
     }
   };
 
@@ -595,7 +723,7 @@ export default function EmployeeDirectoryPage() {
               href="/app/hr"
               className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors shadow-sm"
             >
-              <span>Go to My Personal HR Portal</span>
+              <span>Go to HR Workspace Portal</span>
             </Link>
           </div>
         </Card>
@@ -716,9 +844,9 @@ export default function EmployeeDirectoryPage() {
         </div>
       )}
 
-      {/* View Switcher: Staff Directory vs Candidate Pre-Onboarding Queue */}
+      {/* View Switcher: Staff Directory vs Pending HR Approvals vs Candidate Intake Queue */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveTab("directory")}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -729,6 +857,27 @@ export default function EmployeeDirectoryPage() {
           >
             <Users className="h-3.5 w-3.5" />
             <span>Staff Directory ({staffList.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab("approvals")}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "approvals"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Pending HR Approvals</span>
+            {pendingApprovalsList.length > 0 ? (
+              <span className="rounded-full bg-amber-400 text-slate-950 px-2 py-0.5 text-[10px] font-bold animate-pulse">
+                {pendingApprovalsList.length}
+              </span>
+            ) : (
+              <span className="rounded-full bg-slate-800 text-slate-400 px-1.5 py-0.2 text-[10px] font-mono">
+                0
+              </span>
+            )}
           </button>
 
           <button
@@ -766,7 +915,146 @@ export default function EmployeeDirectoryPage() {
         </div>
       </div>
 
-      {activeTab === "submissions" ? (
+      {activeTab === "approvals" ? (
+        /* Pending HR Onboarding Approvals Panel (Shows all details submitted by employees + Accept & Approve) */
+        <Card>
+          <CardContent className="p-0">
+            {loading ? (
+              <LoadingState message="Loading pending employee onboarding approvals..." />
+            ) : pendingApprovalsList.length === 0 ? (
+              <EmptyState
+                icon={CheckCircle2}
+                title="All employees approved!"
+                description="There are no pending employee profiles waiting for HR acceptance and approval."
+              />
+            ) : (
+              <div className="divide-y divide-slate-800">
+                {pendingApprovalsList.map((emp: any) => {
+                  const prof = emp.profile || {};
+                  const statusLabel =
+                    emp.onboardingStatus === "PENDING_APPROVAL"
+                      ? "Submitted · Ready for Approval"
+                      : emp.onboardingStatus === "PENDING_VERIFICATION"
+                      ? "Submitted · Docs Pending"
+                      : emp.onboardingStatus === "REJECTED"
+                      ? "Changes Requested"
+                      : "Awaiting Employee Profile";
+                  const isReady = emp.onboardingStatus === "PENDING_APPROVAL";
+
+                  return (
+                    <div
+                      key={emp.id}
+                      className="p-5 hover:bg-slate-900/40 transition-colors space-y-4"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                          <Avatar name={`${emp.firstName} ${emp.lastName}`} size="md" />
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-white">
+                                {emp.firstName} {emp.lastName}
+                              </span>
+                              <span className="font-mono text-[11px] text-blue-400 bg-blue-950/70 px-2 py-0.5 rounded border border-blue-800/50">
+                                {emp.employeeNumber}
+                              </span>
+                              <Badge
+                                variant={isReady ? "success" : "warning"}
+                                size="sm"
+                                className="text-[10px]"
+                              >
+                                {statusLabel}
+                              </Badge>
+                              <span className="text-[11px] font-mono text-slate-400">
+                                {emp.profileCompletion || 20}% Complete
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              {emp.designation} &bull; {emp.department?.name || "Unassigned"} &bull;{" "}
+                              <span className="font-mono text-slate-300">{emp.email}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleOpenReviewModal(emp)}
+                            className="border-slate-700 bg-slate-900 text-xs text-slate-200 hover:bg-slate-800 gap-1.5"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-blue-400" />
+                            <span>View All Details</span>
+                          </Button>
+                          <Link
+                            href={`/app/hr/employees/${emp.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                          >
+                            <span>Full Dossier</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                          <Button
+                            size="sm"
+                            onClick={() => handleApproveFromHrPanel(emp.id, "APPROVE")}
+                            isLoading={approvalActionLoading === emp.id}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold gap-1.5 shadow-md shadow-emerald-900/30"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Accept &amp; Approve</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* Quick Preview Grid of All Submitted Employee Details */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
+                        <div className="rounded-lg border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-0.5">
+                          <div className="text-[10px] font-bold uppercase text-blue-400">Personal</div>
+                          <div className="text-slate-300">
+                            DOB: {prof.dateOfBirth ? formatDate(prof.dateOfBirth) : "Not filled"}
+                          </div>
+                          <div className="text-slate-400">
+                            Gender: {prof.gender || "—"} &bull; Blood: {prof.bloodGroup || "—"}
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-0.5">
+                          <div className="text-[10px] font-bold uppercase text-emerald-400">Contact &amp; Address</div>
+                          <div className="text-slate-300 font-mono truncate">
+                            {emp.phone || prof.alternatePhone || "No phone"}
+                          </div>
+                          <div className="text-slate-400 truncate">
+                            {[prof.currentAddress, prof.city, prof.state].filter(Boolean).join(", ") || "Address not filled"}
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-0.5">
+                          <div className="text-[10px] font-bold uppercase text-amber-400">Bank &amp; Govt IDs</div>
+                          <div className="text-slate-300 truncate">
+                            {prof.bankName ? `${prof.bankName} (${prof.accountNumber || "—"})` : "Bank not filled"}
+                          </div>
+                          <div className="text-slate-400 font-mono truncate">
+                            PAN: {prof.panNumber || "—"} &bull; Aadhaar: {prof.aadhaarNumber || "Optional"}
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-0.5">
+                          <div className="text-[10px] font-bold uppercase text-purple-400">Emergency &amp; Education</div>
+                          <div className="text-slate-300 truncate">
+                            {prof.primaryContactName || emp.emergencyContact || "No emergency contact"}{" "}
+                            {prof.primaryContactPhone ? `(${prof.primaryContactPhone})` : ""}
+                          </div>
+                          <div className="text-slate-400 truncate">
+                            {prof.highestDegree || "Degree not filled"} {prof.institution ? `• ${prof.institution}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : activeTab === "submissions" ? (
         /* Candidate Intake Queue View */
         <Card>
           <CardContent className="p-0">
@@ -1092,12 +1380,25 @@ export default function EmployeeDirectoryPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {(emp.onboardingStatus !== "COMPLETED" || emp.employmentStatus !== "ACTIVE") && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenReviewModal(emp);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 border border-emerald-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                              title="Review Submitted Details & Accept/Approve"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>Accept &amp; Approve</span>
+                            </button>
+                          )}
                           <Link
                             href={`/app/hr/employees/${emp.id}`}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-blue-600/10 text-blue-400 hover:bg-blue-600/20 border border-blue-500/20 hover:border-blue-500/40 transition-colors whitespace-nowrap"
                             title="Complete Profile & View Dossier"
                           >
-                            <span>{emp.employmentStatus === "ACTIVE" ? "Dossier" : "Complete Profile"}</span>
+                            <span>{emp.employmentStatus === "ACTIVE" ? "Dossier" : "Review Dossier"}</span>
                             <ExternalLink className="h-3 w-3" />
                           </Link>
                           {isExecutive && emp.id !== currentUser?.employee?.id && emp.user?.id !== currentUser?.id && (
@@ -1265,7 +1566,7 @@ export default function EmployeeDirectoryPage() {
               </span>
               <span>•</span>
               <span>
-                <strong className="text-blue-300 font-mono">[{aadhaarLast4Preview}]</strong> Aadhaar Last 4
+                <strong className="text-blue-300 font-mono">[{aadhaarLast4Preview}]</strong> Auto Sequence / Aadhaar Last 4
               </span>
             </div>
           </div>
@@ -1296,14 +1597,13 @@ export default function EmployeeDirectoryPage() {
               required
             />
             <Input
-              label="Aadhaar Card Number (12 Digits) *"
+              label="Aadhaar Card Number (Optional)"
               value={formData.aadhaarNumber}
               onChange={(e) => {
                 const cleaned = e.target.value.replace(/[^\d\s]/g, "");
                 setFormData({ ...formData, aadhaarNumber: cleaned });
               }}
-              placeholder="e.g. 1234 5678 8999"
-              required
+              placeholder="e.g. 1234 5678 8999 (Optional)"
             />
           </div>
 
@@ -1696,6 +1996,264 @@ export default function EmployeeDirectoryPage() {
             </form>
           </div>
         </div>
+      </Dialog>
+
+      {/* Employee Created & Credentials Issued Dialog ("Move to CRM") */}
+      <Dialog
+        isOpen={!!createdCredentials}
+        onClose={() => setCreatedCredentials(null)}
+        title="Employee Account & Credentials Created"
+        description="Official Employee ID and CRM login credentials have been generated and emailed."
+        size="md"
+      >
+        {createdCredentials && (
+          <div className="space-y-4 pt-2">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-4 flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs">
+                <div className="font-bold text-white text-sm">
+                  {createdCredentials.firstName} {createdCredentials.lastName}
+                </div>
+                <div className="text-emerald-300/90">
+                  {createdCredentials.designation} &bull;{" "}
+                  {createdCredentials.emailDispatched
+                    ? createdCredentials.emailSimulated
+                      ? "Credentials prepared (SMTP simulated in dev)"
+                      : `Welcome email sent to ${createdCredentials.email}`
+                    : "Credentials ready to share"}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <span className="text-slate-400">Employee ID</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-emerald-400">
+                    {createdCredentials.employeeNumber}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyValue("empId", createdCredentials.employeeNumber)}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    title="Copy Employee ID"
+                  >
+                    {copiedField === "empId" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <span className="text-slate-400">Login ID / Corporate Email</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-semibold text-blue-300">
+                    {createdCredentials.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyValue("email", createdCredentials.email)}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    title="Copy Login Email"
+                  >
+                    {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              {createdCredentials.assignedPassword && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">CRM Password</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-amber-300 bg-amber-950/40 px-2 py-0.5 rounded border border-amber-800/40">
+                      {showCreatedPassword ? createdCredentials.assignedPassword : "••••••••••••"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatedPassword((v) => !v)}
+                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                      title={showCreatedPassword ? "Hide password" : "Show password"}
+                    >
+                      {showCreatedPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyValue("pwd", createdCredentials.assignedPassword!)}
+                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                      title="Copy Password"
+                    >
+                      {copiedField === "pwd" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-blue-950/30 border border-blue-500/25 p-3 text-[11px] text-blue-200 leading-relaxed">
+              When the employee signs into the CRM using these credentials, they will first be taken to the <strong>Profile Filling Section</strong> to complete and save their profile before HR reviews and approves their dashboard access.
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setCreatedCredentials(null)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Stay in Directory
+              </Button>
+              <Link
+                href={`/app/hr/employees/${createdCredentials.id}?newlyCreated=true`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition-colors"
+              >
+                <span>View HR Dossier</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleMoveToCrm}
+                isLoading={movingToCrm}
+                className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold gap-1.5 shadow-lg shadow-blue-600/25"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Move to CRM</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* HR Review All Employee Details & Accept/Approve Dialog */}
+      <Dialog
+        isOpen={!!reviewTarget}
+        onClose={() => {
+          setReviewTarget(null);
+          setReviewDossier(null);
+        }}
+        title="Employee Profile Review & HR Approval"
+        description="Inspect all details submitted by the employee before accepting and activating their CRM account."
+        size="lg"
+      >
+        {reviewTarget && (
+          <div className="space-y-4 pt-2 max-h-[75vh] overflow-y-auto pr-1">
+            {reviewLoading ? (
+              <LoadingState message="Loading complete employee profile details..." />
+            ) : (
+              (() => {
+                const emp = reviewDossier?.employee || reviewTarget;
+                const prof = emp.profile || {};
+                const docs = emp.documents || [];
+                const compScore = reviewDossier?.completion?.totalScore ?? emp.profileCompletion ?? 20;
+
+                return (
+                  <>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={`${emp.firstName} ${emp.lastName}`} size="md" />
+                        <div>
+                          <div className="text-sm font-bold text-white">
+                            {emp.firstName} {emp.lastName}{" "}
+                            <span className="font-mono text-xs text-blue-400">({emp.employeeNumber})</span>
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {emp.designation} &bull; {emp.department?.name || "General"} &bull; {emp.email}
+                          </div>
+                        </div>
+                      </div>
+                      <Badge variant={emp.onboardingStatus === "PENDING_APPROVAL" ? "success" : "warning"} size="sm">
+                        {emp.onboardingStatus} ({compScore}%)
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase text-blue-400">Personal Information</div>
+                        <div><span className="text-slate-400">Date of Birth:</span> <span className="text-slate-200">{prof.dateOfBirth ? formatDate(prof.dateOfBirth) : "—"}</span></div>
+                        <div><span className="text-slate-400">Gender:</span> <span className="text-slate-200">{prof.gender || "—"}</span></div>
+                        <div><span className="text-slate-400">Marital Status:</span> <span className="text-slate-200">{prof.maritalStatus || "—"}</span></div>
+                        <div><span className="text-slate-400">Blood Group:</span> <span className="text-slate-200">{prof.bloodGroup || "—"}</span></div>
+                        <div><span className="text-slate-400">Nationality:</span> <span className="text-slate-200">{prof.nationality || "—"}</span></div>
+                        <div><span className="text-slate-400">Father/Spouse:</span> <span className="text-slate-200">{prof.fatherOrSpouseName || "—"}</span></div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase text-emerald-400">Contact &amp; Address</div>
+                        <div><span className="text-slate-400">Phone:</span> <span className="text-slate-200 font-mono">{emp.phone || "—"}</span></div>
+                        <div><span className="text-slate-400">Alternate Phone:</span> <span className="text-slate-200 font-mono">{prof.alternatePhone || "—"}</span></div>
+                        <div><span className="text-slate-400">Personal Email:</span> <span className="text-slate-200">{prof.personalEmail || "—"}</span></div>
+                        <div><span className="text-slate-400">Current Address:</span> <span className="text-slate-200">{prof.currentAddress || "—"}</span></div>
+                        <div><span className="text-slate-400">City / State / PIN:</span> <span className="text-slate-200">{[prof.city, prof.state, prof.postalCode].filter(Boolean).join(", ") || "—"}</span></div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase text-amber-400">Government IDs &amp; Bank / Payroll</div>
+                        <div><span className="text-slate-400">PAN Number:</span> <span className="text-slate-200 font-mono">{prof.panNumber || "—"}</span></div>
+                        <div><span className="text-slate-400">Aadhaar:</span> <span className="text-slate-200 font-mono">{prof.aadhaarNumber || "Optional / Not provided"}</span></div>
+                        <div><span className="text-slate-400">Passport:</span> <span className="text-slate-200 font-mono">{prof.passportNumber || "—"}</span></div>
+                        <div><span className="text-slate-400">Bank Name:</span> <span className="text-slate-200">{prof.bankName || "—"}</span></div>
+                        <div><span className="text-slate-400">Account Holder:</span> <span className="text-slate-200">{prof.accountHolderName || "—"}</span></div>
+                        <div><span className="text-slate-400">Account / IFSC:</span> <span className="text-slate-200 font-mono">{prof.accountNumber || "—"} {prof.ifscOrRoutingCode ? `/ ${prof.ifscOrRoutingCode}` : ""}</span></div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase text-purple-400">Emergency, Education &amp; Experience</div>
+                        <div><span className="text-slate-400">Emergency Contact:</span> <span className="text-slate-200">{prof.primaryContactName || emp.emergencyContact || "—"} ({prof.primaryContactRelation || "—"})</span></div>
+                        <div><span className="text-slate-400">Emergency Phone:</span> <span className="text-slate-200 font-mono">{prof.primaryContactPhone || "—"}</span></div>
+                        <div><span className="text-slate-400">Highest Degree:</span> <span className="text-slate-200">{prof.highestDegree || "—"} ({prof.graduationYear || "—"})</span></div>
+                        <div><span className="text-slate-400">Institution:</span> <span className="text-slate-200">{prof.institution || "—"}</span></div>
+                        <div><span className="text-slate-400">Experience / Skills:</span> <span className="text-slate-200">{prof.totalExperienceYears ?? 0} yrs &bull; {prof.skills || "—"}</span></div>
+                        <div><span className="text-slate-400">Uploaded Docs:</span> <span className="text-slate-200">{docs.length} document(s)</span></div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-slate-300 block">
+                        HR Approval / Review Note
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={approvalNoteInput}
+                        onChange={(e) => setApprovalNoteInput(e.target.value)}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+                      <Link
+                        href={`/app/hr/employees/${emp.id}`}
+                        className="text-xs text-blue-400 hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>Open Full 10-Section Dossier</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </Link>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleApproveFromHrPanel(emp.id, "REJECT")}
+                          disabled={approvalActionLoading === emp.id}
+                          className="border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-xs"
+                        >
+                          Request Changes
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => handleApproveFromHrPanel(emp.id, "APPROVE")}
+                          isLoading={approvalActionLoading === emp.id}
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold gap-1.5"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Accept &amp; Approve Employee</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()
+            )}
+          </div>
+        )}
       </Dialog>
     </div>
   );

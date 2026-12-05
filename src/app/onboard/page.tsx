@@ -62,7 +62,7 @@ function OnboardingFormContent() {
     const parts = formData.dateOfBirth.split("-");
     if (parts.length === 3) birthDayPreview = parts[2];
   }
-  let aadhaarLast4Preview = "XXXX";
+  let aadhaarLast4Preview = "AUTO";
   if (formData.aadhaarNumber) {
     const digits = formData.aadhaarNumber.replace(/\D/g, "");
     if (digits.length >= 4) aadhaarLast4Preview = digits.slice(-4);
@@ -211,7 +211,7 @@ function OnboardingFormContent() {
               <span className="text-blue-300 font-mono">[{orgCode}]</span> Company &bull;
               <span className="text-blue-300 font-mono">[{joiningYear}]</span> Year &bull;
               <span className="text-blue-300 font-mono">[{birthDayPreview}]</span> Birthday &bull;
-              <span className="text-blue-300 font-mono">[{aadhaarLast4Preview}]</span> Aadhaar
+              <span className="text-blue-300 font-mono">[{aadhaarLast4Preview}]</span> Suffix
             </div>
           </div>
         </div>
@@ -320,21 +320,20 @@ function OnboardingFormContent() {
             </div>
           </div>
 
-          {/* Section 2: Identification & Government Details */}
+          {/* Section 2: Identification & Government Details (Optional) */}
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 sm:p-6 space-y-4 shadow-lg backdrop-blur-sm">
             <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
               <CreditCard className="w-5 h-5 text-indigo-400" />
-              <h2 className="text-base font-semibold text-white">2. Government Identity Card</h2>
+              <h2 className="text-base font-semibold text-white">2. Government Identity Card (Optional)</h2>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Aadhaar Card Number (12 Digits) <span className="text-rose-400">*</span>
+                Aadhaar Card Number (Optional)
               </label>
               <input
                 type="text"
-                required
-                placeholder="e.g. 1234 5678 8999"
+                placeholder="e.g. 1234 5678 8999 (Optional)"
                 value={formData.aadhaarNumber}
                 onChange={(e) => {
                   const cleaned = e.target.value.replace(/[^\d\s]/g, "");
@@ -343,7 +342,7 @@ function OnboardingFormContent() {
                 className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors font-mono tracking-wider"
               />
               <span className="text-[10px] text-slate-500 mt-1 block">
-                Last 4 digits <strong>[{aadhaarLast4Preview}]</strong> will form the final part of your Employee ID.
+                Optional. You can leave this blank and provide any government ID later during CRM profile onboarding.
               </span>
             </div>
           </div>

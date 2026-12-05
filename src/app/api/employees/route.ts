@@ -215,6 +215,10 @@ export async function GET(req: NextRequest) {
         });
       }
 
+      const isHrAdminViewer = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR"].includes(
+        (user.roleCode || "").toUpperCase()
+      );
+
       const [dbTotal, dbEmployees] = await withDbTimeout(
         Promise.all([
           db.employee.count({ where }),
@@ -225,6 +229,21 @@ export async function GET(req: NextRequest) {
             orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
             include: {
               department: true,
+              ...(isHrAdminViewer
+                ? {
+                    profile: true,
+                    documents: {
+                      select: {
+                        id: true,
+                        title: true,
+                        type: true,
+                        verificationStatus: true,
+                        uploadedAt: true,
+                      },
+                      orderBy: { uploadedAt: "desc" },
+                    },
+                  }
+                : {}),
               assignedTasks: {
                 where: { status: { in: ["TODO", "IN_PROGRESS"] } },
                 select: { id: true, title: true, status: true, priority: true },
@@ -729,15 +748,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Last 4 digits of Aadhaar card (e.g. 8999 from 1234 5678 8999)
+    // 4. Last 4 digits of Aadhaar card (optional) or sequential employee suffix
     let aadhaarLast4 = "0001";
-    if (parse.data.aadhaarNumber) {
-      const digits = String(parse.data.aadhaarNumber).replace(/\D/g, "");
-      if (digits.length >= 4) {
-        aadhaarLast4 = digits.slice(-4);
-      } else if (digits.length > 0) {
-        aadhaarLast4 = digits.padStart(4, "0");
-      }
+    const cleanedAadhaarDigits = parse.data.aadhaarNumber
+      ? String(parse.data.aadhaarNumber).replace(/\D/g, "")
+      : "";
+    if (cleanedAadhaarDigits.length >= 4) {
+      aadhaarLast4 = cleanedAadhaarDigits.slice(-4);
+    } else if (cleanedAadhaarDigits.length > 0) {
+      aadhaarLast4 = cleanedAadhaarDigits.padStart(4, "0");
+    } else {
+      const existingCount = await db.employee
+        .count({ where: { organizationId: org.id } })
+        .catch(() => 0);
+      aadhaarLast4 = String(existingCount + 1).padStart(4, "0");
     }
 
     const baseEmployeeNumber = `${companyPrefix}-${joiningYear}-${birthDay}-${aadhaarLast4}`;
@@ -929,6 +953,7 @@ export async function POST(req: NextRequest) {
 
     return successResponse({
       ...sanitizeEmployeeResponse(effectiveEmployee),
+      assignedPassword: assignedPassword || undefined,
       emailDispatched: emailResult?.success ?? false,
       emailSimulated: emailResult?.simulated ?? false,
     }, 201);

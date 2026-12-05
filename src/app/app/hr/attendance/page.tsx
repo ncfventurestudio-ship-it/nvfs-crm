@@ -400,7 +400,7 @@ export default function AttendancePage() {
                   : "bg-slate-800/60 text-slate-400 hover:text-slate-200"
               }`}
             >
-              My Attendance
+              Attendance Log
             </button>
             <button
               onClick={() => setScope("all")}

@@ -60,7 +60,7 @@ export default function MyDocumentsPage() {
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
-        title="My Documents"
+        title="Document Vault"
         description="Access authorized employment records, payslips, policies, and deliverables."
         badge={
           <Badge variant="gold" size="sm" className="gap-1">
