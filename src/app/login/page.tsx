@@ -419,8 +419,8 @@ export default function LoginPage() {
                   <KeyRound className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Password Recovery Request</h3>
-                  <p className="text-[11px] text-slate-400">Official HR Credentials Verification</p>
+                  <h3 className="text-sm font-bold text-white">Forgot Password &amp; Recovery</h3>
+                  <p className="text-[11px] text-slate-400">Encrypted Self-Service Email Reset Link</p>
                 </div>
               </div>
               <button
@@ -443,43 +443,20 @@ export default function LoginPage() {
                   <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 ring-4 ring-emerald-500/10">
                     <CheckCircle2 className="h-6 w-6" />
                   </div>
-                  <h4 className="text-base font-bold text-white">Request Forwarded to HR</h4>
-                  <p className="text-xs text-slate-300 leading-relaxed max-w-xs">
-                    Your password reset request has been routed to Human Resources via CRM notification and email.
+                  <h4 className="text-base font-bold text-white">Reset Link Dispatched</h4>
+                  <p className="text-xs text-slate-300 leading-relaxed max-w-sm">
+                    {forgotSuccessData.message ||
+                      "If an active employee account matching this identifier exists, a password reset link has been sent to your registered email address."}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-[#1e3258] bg-[#121c33] p-3.5 space-y-2 text-xs font-mono">
-                  <div className="flex justify-between items-center text-slate-400">
-                    <span>Reference ID:</span>
-                    <span className="text-[#d4af37] font-semibold">{forgotSuccessData.requestNumber}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-slate-400">
-                    <span>Employee:</span>
-                    <span className="text-slate-200">{forgotSuccessData.employeeName}</span>
-                  </div>
-                  {forgotSuccessData.companyName && (
-                    <div className="flex justify-between items-center text-slate-400">
-                      <span>Designated Company:</span>
-                      <span className="text-emerald-300 font-semibold">{forgotSuccessData.companyName}</span>
-                    </div>
-                  )}
-                  {forgotSuccessData.designatedHrEmail && (
-                    <div className="flex justify-between items-center text-slate-400">
-                      <span>Routed to HR:</span>
-                      <span className="text-blue-300 font-semibold">{forgotSuccessData.designatedHrEmail}</span>
-                    </div>
-                  )}
-                  {forgotSuccessData.employeeEmail && (
-                    <div className="flex justify-between items-center text-slate-400">
-                      <span>Dispatch Target:</span>
-                      <span className="text-blue-300">{forgotSuccessData.employeeEmail}</span>
-                    </div>
-                  )}
-                  <div className="pt-2 border-t border-slate-700/60 text-[11px] text-emerald-300 flex items-center gap-1.5 not-mono">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>Designated company HR will review, update credentials, and email your new password.</span>
-                  </div>
+                <div className="rounded-xl border border-[#1e3258] bg-[#121c33] p-3.5 space-y-2 text-xs">
+                  <div className="font-semibold text-blue-300">Next Steps:</div>
+                  <ul className="space-y-1 text-[11px] text-slate-300 list-disc pl-4">
+                    <li>Check your registered corporate/personal email inbox (and spam folder).</li>
+                    <li>Click the single-use <strong>Reset Password</strong> link in the email (valid for 30 minutes).</li>
+                    <li>Set a new high-security password and sign in with your new credentials.</li>
+                  </ul>
                 </div>
 
                 <div className="flex justify-end pt-1">
@@ -500,7 +477,7 @@ export default function LoginPage() {
               /* Request Form View */
               <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Enter your registered Employee ID or corporate email address. The CRM will automatically verify your workforce identity and route your password recovery to your organization&apos;s Human Resources department.
+                  Enter your registered Employee ID or corporate email address. A secure, single-use password reset link will be sent directly to your registered email inbox.
                 </p>
 
                 {/* ID Input */}
@@ -578,12 +555,12 @@ export default function LoginPage() {
                     {forgotSubmitting ? (
                       <>
                         <span className="h-3.5 w-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                        <span>Notifying HR...</span>
+                        <span>Sending Reset Link...</span>
                       </>
                     ) : (
                       <>
                         <Send className="h-3.5 w-3.5" />
-                        <span>Submit Request to HR</span>
+                        <span>Send Reset Link to Email</span>
                       </>
                     )}
                   </button>

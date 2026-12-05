@@ -1016,5 +1016,173 @@ ${companyName} HR Support
       return { success: false, error: "Failed to dispatch ack email" };
     }
   }
+
+  /**
+   * Dispatches a secure, single-use self-service password reset link directly to the individual's email
+   */
+  static async sendPasswordResetLinkToEmployee(params: {
+    employeeName: string;
+    employeeEmail: string;
+    employeeNumber?: string;
+    companyName?: string;
+    resetUrl: string;
+    expiresMinutes?: number;
+    requestNumber?: string;
+  }): Promise<SendEmailResult> {
+    const {
+      employeeName,
+      employeeEmail,
+      employeeNumber = "N/A",
+      companyName = "Naree Foundation & NFVS",
+      resetUrl,
+      expiresMinutes = 30,
+      requestNumber,
+    } = params;
+
+    let cleanEmployeeName = (employeeName || "").trim();
+    if (!cleanEmployeeName || cleanEmployeeName.includes("@") || cleanEmployeeName.toLowerCase() === (employeeEmail || "").toLowerCase()) {
+      const emailPrefix = (employeeEmail || "").split("@")[0].replace(/[0-9_.-]+/g, " ").trim();
+      cleanEmployeeName = emailPrefix
+        ? emailPrefix.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ")
+        : "Valued Employee";
+    }
+
+    const fromName = process.env.SMTP_FROM_NAME || `${companyName} Identity Security`;
+    const fromEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || "no-reply@nfvs.global";
+    const subject = `${companyName} - Reset Your CRM Login Password`;
+
+    const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${subject}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 28px 12px; color: #1e293b; line-height: 1.6; }
+    .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08); }
+    .header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 30px 28px; border-bottom: 3px solid #2563eb; }
+    .badge { display: inline-block; background: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; border-radius: 20px; padding: 4px 12px; font-size: 11px; color: #bfdbfe; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 10px; }
+    .header h1 { color: #ffffff; font-size: 21px; margin: 0 0 4px 0; font-weight: 700; }
+    .header p { color: #94a3b8; font-size: 12px; margin: 0; }
+    .content { padding: 30px 28px; }
+    .info-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px 18px; margin: 18px 0 22px 0; font-size: 13px; }
+    .info-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #e2e8f0; }
+    .info-row:last-child { border-bottom: none; }
+    .btn-wrap { text-align: center; margin: 26px 0; }
+    .btn { display: inline-block; background: #2563eb; color: #ffffff !important; text-decoration: none; font-size: 14px; font-weight: 700; padding: 13px 30px; border-radius: 10px; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35); }
+    .link-fallback { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; font-size: 11px; color: #475569; word-break: break-all; margin-bottom: 20px; }
+    .security-box { background: #fffbeb; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 14px 16px; font-size: 12px; color: #92400e; }
+    .footer { background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 18px 28px; text-align: center; font-size: 11px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="badge">${companyName} &bull; Password Recovery</div>
+      <h1>Reset Your CRM Login Password</h1>
+      <p>Single-Use Encrypted Password Reset Link</p>
+    </div>
+    <div class="content">
+      <p style="font-size: 15px; font-weight: 700; margin-top: 0;">Dear ${cleanEmployeeName},</p>
+      <p style="font-size: 14px; color: #334155;">
+        We received a forgot-password request for your <strong>${companyName}</strong> CRM account. Use the secure link below to set a new high-security password and regain access to your account.
+      </p>
+
+      <div class="info-box">
+        <div class="info-row">
+          <span style="color:#64748b;">Employee Name</span>
+          <strong style="color:#0f172a;">${cleanEmployeeName}</strong>
+        </div>
+        ${employeeNumber && employeeNumber !== "N/A" ? `
+        <div class="info-row">
+          <span style="color:#64748b;">Employee ID</span>
+          <strong style="font-family:monospace;color:#0f172a;">${employeeNumber}</strong>
+        </div>` : ""}
+        <div class="info-row">
+          <span style="color:#64748b;">Login Email</span>
+          <strong style="color:#2563eb;">${employeeEmail}</strong>
+        </div>
+        ${requestNumber ? `
+        <div class="info-row">
+          <span style="color:#64748b;">Reference ID</span>
+          <strong style="font-family:monospace;color:#0f172a;">${requestNumber}</strong>
+        </div>` : ""}
+      </div>
+
+      <div class="btn-wrap">
+        <a href="${resetUrl}" target="_blank" class="btn">Reset Password Now &rarr;</a>
+      </div>
+
+      <div class="link-fallback">
+        <strong>Direct Reset Link:</strong><br>
+        <a href="${resetUrl}" style="color:#2563eb;">${resetUrl}</a>
+      </div>
+
+      <div class="security-box">
+        <strong>High-Security Protocols:</strong>
+        <ul style="margin: 6px 0 0 0; padding-left: 18px;">
+          <li>This link expires automatically in <strong>${expiresMinutes} minutes</strong> and can only be used <strong>once</strong>.</li>
+          <li>Your new password must be at least <strong>8 characters</strong> and include at least <strong>1 uppercase letter</strong>, <strong>1 lowercase letter</strong>, <strong>1 number</strong>, and <strong>1 special symbol</strong>.</li>
+          <li>If you did not request a password reset, you can safely ignore this email — your current password will remain unchanged.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer">
+      &copy; ${new Date().getFullYear()} ${companyName}. Enterprise Identity &amp; Access Security.
+    </div>
+  </div>
+</body>
+</html>
+    `.trim();
+
+    const textContent = `
+${companyName.toUpperCase()} - PASSWORD RESET REQUEST
+
+Dear ${cleanEmployeeName},
+
+We received a request to reset the login password for your ${companyName} CRM account (${employeeEmail}).
+
+Click or copy this single-use link (valid for ${expiresMinutes} minutes) to set a new password:
+${resetUrl}
+
+HIGH-SECURITY PASSWORD REQUIREMENTS:
+- At least 8 characters
+- At least 1 uppercase (capital) letter
+- At least 1 lowercase letter
+- At least 1 numeric digit
+- At least 1 special symbol (e.g. !@#$%^&*)
+
+If you did not request this password reset, please ignore this email.
+
+--
+${companyName} Identity Security
+    `.trim();
+
+    const transporter = this.getTransporter();
+    if (!transporter) {
+      console.log("\n================================================================================");
+      console.log("📨 [SIMULATED PASSWORD RESET LINK EMAIL] (SMTP not configured in .env)");
+      console.log(`TO:    ${employeeEmail} (${cleanEmployeeName})`);
+      console.log(`LINK:  ${resetUrl}`);
+      console.log("================================================================================\n");
+      return { success: true, simulated: true, messageId: `simulated-${Date.now()}` };
+    }
+
+    try {
+      const info = await transporter.sendMail({
+        from: `"${fromName}" <${fromEmail}>`,
+        to: employeeEmail,
+        subject,
+        text: textContent,
+        html: htmlContent,
+      });
+      console.log(`✅ [EmailService] Password reset link sent to ${employeeEmail} (Message ID: ${info.messageId})`);
+      return { success: true, messageId: info.messageId, simulated: false };
+    } catch (error: any) {
+      console.error(`❌ [EmailService] Failed to send password reset link to ${employeeEmail}:`, error);
+      return { success: false, error: error.message || "Failed to dispatch reset link email" };
+    }
+  }
 }
 

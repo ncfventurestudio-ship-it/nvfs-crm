@@ -10,6 +10,8 @@ import { successResponse, errorResponse } from "@/lib/api-response";
 import { PasswordResetsStore } from "@/lib/password-resets-store";
 import { EmployeeStore } from "@/lib/employee-store";
 import { findRegisteredEmployee } from "@/lib/employee-directory";
+import { createPasswordResetToken } from "@/lib/password-reset-token";
+import { validateHighSecurityPassword } from "@/lib/password-policy";
 
 export async function GET(req: NextRequest) {
   try {
@@ -130,7 +132,8 @@ export async function POST(req: NextRequest) {
     const actorOrgId = resolveAuthorizedOrgId(user);
 
     const body = await req.json().catch(() => ({}));
-    const { employeeId, requestId, customPassword } = body;
+    const { employeeId, requestId, customPassword, mode } = body;
+    const isLinkMode = mode === "LINK";
 
     if (!employeeId && !requestId) {
       return errorResponse("employeeId or requestId is required", "VALIDATION_ERROR", 400);
@@ -195,9 +198,68 @@ export async function POST(req: NextRequest) {
       return errorResponse("Forbidden: Only a Super Admin can reset a Super Admin account password", "FORBIDDEN", 403);
     }
 
-    // 2. Generate cryptographically strong temporary password (or validate >=8 char customPassword)
-    if (customPassword !== undefined && customPassword.trim().length > 0 && customPassword.trim().length < 8) {
-      return errorResponse("Custom password must be at least 8 characters long", "VALIDATION_ERROR", 400);
+    // 2. If LINK mode is selected, send a single-use self-service password reset link to employee's email
+    if (isLinkMode) {
+      const targetEmail = employee.email;
+      const targetUserId = employee.user?.id || employee.userId || `usr_${employee.id}`;
+      const resolvedName =
+        `${employee.firstName || ""} ${employee.lastName || ""}`.trim() || targetEmail;
+      const companyDisplayName =
+        storedRequest?.companyName ||
+        employee.organization?.name ||
+        user.activeCompany?.name ||
+        "Naree Foundation Venture Studio (NFVS)";
+
+      const { rawToken } = await createPasswordResetToken({
+        userId: targetUserId,
+        employeeId: employee.id,
+        email: targetEmail,
+        employeeName: resolvedName,
+        employeeNumber: employee.employeeNumber || "N/A",
+        companyName: companyDisplayName,
+        requestNumber: dbEmployeeRequest?.requestNumber || storedRequest?.requestNumber,
+      });
+
+      const resetUrl = `${resolvePublicAppUrl(req)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const emailResult = await EmailService.sendPasswordResetLinkToEmployee({
+        employeeName: resolvedName,
+        employeeEmail: targetEmail,
+        employeeNumber: employee.employeeNumber || "N/A",
+        companyName: companyDisplayName,
+        resetUrl,
+        expiresMinutes: 30,
+        requestNumber: dbEmployeeRequest?.requestNumber || storedRequest?.requestNumber,
+      });
+
+      await AuditService.logMutation({
+        actorId: user.id,
+        action: "USER_PASSWORD_RESET_LINK_SENT",
+        entity: "User",
+        entityId: targetUserId,
+        newValue: { employeeId: employee.id, email: targetEmail, emailDispatched: emailResult.success },
+        metadata: { source: "hr_password_resets_api", requestId },
+      }).catch(() => {});
+
+      return successResponse({
+        message: `Password reset link sent to ${targetEmail}.`,
+        employeeName: resolvedName,
+        employeeNumber: employee.employeeNumber || "N/A",
+        employeeEmail: targetEmail,
+        emailDispatched: emailResult.success,
+        simulated: emailResult.simulated,
+      });
+    }
+
+    // Generate cryptographically strong temporary password (or validate high-security customPassword)
+    if (customPassword !== undefined && customPassword.trim().length > 0) {
+      const policy = validateHighSecurityPassword(customPassword.trim());
+      if (!policy.valid) {
+        return errorResponse(
+          policy.firstError || "Custom password does not meet high-security requirements.",
+          "VALIDATION_ERROR",
+          400
+        );
+      }
     }
     const newPassword =
       customPassword && customPassword.trim().length >= 8

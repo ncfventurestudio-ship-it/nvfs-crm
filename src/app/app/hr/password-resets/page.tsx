@@ -24,6 +24,7 @@ import {
   Dice5,
   Filter,
 } from "lucide-react";
+import { validateHighSecurityPassword } from "@/lib/password-policy";
 
 interface PasswordResetRequest {
   id: string;
@@ -71,6 +72,40 @@ export default function HrPasswordResetsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [sendingLinkId, setSendingLinkId] = useState<string | null>(null);
+
+  const handleSendResetLink = async (req: PasswordResetRequest) => {
+    if (!req.employee?.id) return;
+    try {
+      setSendingLinkId(req.id);
+      const res = await fetch("/api/hr/password-resets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId: req.id,
+          employeeId: req.employee.id,
+          mode: "LINK",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Failed to send reset link");
+      }
+      if (selectedRequest?.id === req.id) {
+        setActionSuccess(`Password reset link sent to ${req.employee.email}!`);
+      } else if (typeof window !== "undefined") {
+        window.alert(`Password reset link forwarded to ${req.employee.email}`);
+      }
+    } catch (err: any) {
+      if (selectedRequest?.id === req.id) {
+        setActionError(err.message || "Failed to send reset link");
+      } else if (typeof window !== "undefined") {
+        window.alert(err.message || "Failed to send reset link");
+      }
+    } finally {
+      setSendingLinkId(null);
+    }
+  };
 
   const fetchRequests = async (scope = companyScope) => {
     try {
@@ -123,8 +158,13 @@ export default function HrPasswordResetsPage() {
       setActionError("Missing employee identification.");
       return;
     }
-    if (!newPassword || newPassword.trim().length < 6) {
-      setActionError("Password must be at least 6 characters long.");
+    if (!newPassword || newPassword.trim().length < 8) {
+      setActionError("Password must be at least 8 characters long.");
+      return;
+    }
+    const policy = validateHighSecurityPassword(newPassword.trim());
+    if (!policy.valid) {
+      setActionError(policy.firstError || "Password does not meet security protocols.");
       return;
     }
 
@@ -522,18 +562,30 @@ export default function HrPasswordResetsPage() {
 
                       {/* Action */}
                       <td className="px-4 py-3.5 text-right">
-                        <Button
-                          size="sm"
-                          onClick={() => handleOpenResetModal(r)}
-                          className={
-                            isPending
-                              ? "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-medium text-xs gap-1.5 shadow-md shadow-blue-900/30"
-                              : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs gap-1.5"
-                          }
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          <span>{isPending ? "Reset & Email Password" : "Resend Password"}</span>
-                        </Button>
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSendResetLink(r)}
+                            disabled={sendingLinkId === r.id}
+                            className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs gap-1.5"
+                          >
+                            <Mail className="h-3.5 w-3.5" />
+                            <span>{sendingLinkId === r.id ? "Sending..." : "Send Reset Link"}</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => handleOpenResetModal(r)}
+                            className={
+                              isPending
+                                ? "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-medium text-xs gap-1.5 shadow-md shadow-blue-900/30"
+                                : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs gap-1.5"
+                            }
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            <span>{isPending ? "Reset & Email Password" : "Resend Password"}</span>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -662,34 +714,47 @@ export default function HrPasswordResetsPage() {
             )}
 
             {/* Action Buttons */}
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-800">
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                onClick={() => setSelectedRequest(null)}
-                disabled={submitting}
-                className="text-xs text-slate-400 hover:text-white"
+                onClick={() => handleSendResetLink(selectedRequest)}
+                disabled={submitting || sendingLinkId === selectedRequest.id}
+                className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs gap-1.5"
               >
-                Cancel
+                <Mail className="h-3.5 w-3.5" />
+                <span>{sendingLinkId === selectedRequest.id ? "Sending Link..." : "Send Self-Reset Link"}</span>
               </Button>
-              <Button
-                size="sm"
-                onClick={handleFulfillReset}
-                disabled={submitting}
-                className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-xs px-4 gap-2 shadow-lg shadow-blue-600/30"
-              >
-                {submitting ? (
-                  <>
-                    <span className="h-3.5 w-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                    <span>Dispatching Email...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Save Password &amp; Email Employee</span>
-                  </>
-                )}
-              </Button>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedRequest(null)}
+                  disabled={submitting}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleFulfillReset}
+                  disabled={submitting}
+                  className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-xs px-4 gap-2 shadow-lg shadow-blue-600/30"
+                >
+                  {submitting ? (
+                    <>
+                      <span className="h-3.5 w-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Dispatching Email...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" />
+                      <span>Save Password &amp; Email Employee</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

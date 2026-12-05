@@ -7,6 +7,10 @@ import { PasswordResetsStore } from "@/lib/password-resets-store";
 import { findRegisteredEmployee } from "@/lib/employee-directory";
 import { RateLimiter } from "@/lib/rate-limiter";
 import { resolvePublicAppUrl } from "@/lib/app-url";
+import { createPasswordResetToken } from "@/lib/password-reset-token";
+
+const GENERIC_SUCCESS_MESSAGE =
+  "If an active employee account matching this identifier exists, a password reset link has been sent to the registered email address.";
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,48 +44,69 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Strict Registration Check: Must be an existing registered employee in the CRM
+    // 1. Locate employee/user account (never leak existence in response)
     const employee = await findRegisteredEmployee(rawIdentifier);
+    let dbUser: { id: string; email: string; isActive: boolean } | null = null;
 
-    if (!employee) {
-      // Protection against user enumeration (P0 requirement 1.5)
-      // Generic success prevents external attackers from probing valid employee IDs/emails
+    try {
+      dbUser = await db.user.findFirst({
+        where: employee
+          ? {
+              OR: [
+                { email: employee.email.toLowerCase() },
+                { employee: { id: employee.id } },
+              ],
+            }
+          : { email: rawIdentifier.toLowerCase() },
+        select: { id: true, email: true, isActive: true },
+      });
+    } catch {}
+
+    if (!employee && !dbUser) {
       return successResponse({
         submitted: true,
-        message: "If an active employee account matching this identifier exists, your password recovery request has been forwarded to Human Resources.",
+        message: GENERIC_SUCCESS_MESSAGE,
       });
     }
 
-    // 2. Automated Company Identification & HR Routing (From Registered Record)
-    const companyName = employee.companyName;
-    const companyCode = employee.companyCode;
-    const orgId = employee.organizationId;
-    const designatedHrEmail = employee.designatedHrEmail;
-    const employeeName = employee.fullName;
-    const employeeNumber = employee.employeeNumber;
-    const employeeEmail = employee.email;
-    const designation = employee.designation;
-    const departmentName = employee.departmentName;
+    if (dbUser && !dbUser.isActive) {
+      return successResponse({
+        submitted: true,
+        message: GENERIC_SUCCESS_MESSAGE,
+      });
+    }
 
-    // 3. Dual-Storage: Save to persistent JSON store
+    const companyName = employee?.companyName || "Naree Foundation & NFVS";
+    const companyCode = employee?.companyCode || "NFVS-STUDIO";
+    const orgId = employee?.organizationId || "org_nfvs_studio";
+    const designatedHrEmail = employee?.designatedHrEmail || "hr@nfvs.in";
+    const employeeName = employee?.fullName || dbUser?.email?.split("@")[0] || "Employee";
+    const employeeNumber = employee?.employeeNumber || "N/A";
+    const employeeEmail = (dbUser?.email || employee?.email || "").trim().toLowerCase();
+    const designation = employee?.designation || "Staff Member";
+    const departmentName = employee?.departmentName || "General";
+    const targetUserId = dbUser?.id || `usr_${employee?.id || "user"}`;
+    const targetEmployeeId = employee?.id || targetUserId;
+
+    // 2. Record request in store / DB for audit & HR visibility
     const storedRequest = PasswordResetsStore.create({
       title: `Password Reset Request - ${employeeName} (${employeeNumber})`,
-      description: note || `Employee requested CRM password reset for ${companyName}.`,
+      description: note || `Self-service password reset link requested for ${companyName}.`,
       organizationId: orgId,
       companyCode,
       companyName,
       hrEmail: designatedHrEmail,
-      employeeId: employee.id,
+      employeeId: targetEmployeeId,
       employee: {
-        id: employee.id,
-        firstName: employee.firstName,
-        lastName: employee.lastName,
+        id: targetEmployeeId,
+        firstName: employee?.firstName || employeeName,
+        lastName: employee?.lastName || "",
         employeeNumber,
         email: employeeEmail,
         designation,
         department: { id: `dept_${companyCode.toLowerCase()}`, name: departmentName },
         user: {
-          id: `usr_${employee.id}`,
+          id: targetUserId,
           email: employeeEmail,
           isActive: true,
           lastLoginAt: null,
@@ -91,122 +116,91 @@ export async function POST(req: NextRequest) {
         note,
         company: companyName,
         companyCode,
+        mode: "SELF_SERVICE_LINK",
         requestedAt: new Date().toISOString(),
       }),
     });
 
     const requestNumber = storedRequest.requestNumber;
 
-    // 4. Also record in DB if online
-    try {
-      await db.employeeRequest.create({
-        data: {
-          organizationId: orgId,
-          requestNumber,
-          category: "PASSWORD_RESET",
-          title: `Password Reset Request - ${employeeName} (${employeeNumber})`,
-          description: `Employee ${employeeName} (${employeeNumber}) requested a password reset for ${companyName}. Note: ${note || "User requested password reset via CRM portal."}`,
-          status: "PENDING",
-          employeeId: employee.id,
-          metadata: JSON.stringify({
-            type: "PASSWORD_RESET",
+    if (employee?.id) {
+      try {
+        await db.employeeRequest.create({
+          data: {
+            organizationId: orgId,
+            requestNumber,
+            category: "PASSWORD_RESET",
+            title: `Password Reset Link - ${employeeName} (${employeeNumber})`,
+            description: `Self-service password reset link sent to ${employeeEmail}. Note: ${note || "Forgot password via login portal."}`,
+            status: "PENDING",
             employeeId: employee.id,
-            employeeEmail,
-            employeeName,
-            employeeNumber,
-            companyName,
-            companyCode,
-            designatedHrEmail,
-            note,
-            requestedAt: new Date().toISOString(),
-          }),
-        },
-      });
-    } catch (dbErr: any) {
-      console.warn("[Forgot Password] Could not write to db.employeeRequest (relying on file store):", dbErr.message);
+            metadata: JSON.stringify({
+              type: "PASSWORD_RESET",
+              mode: "SELF_SERVICE_LINK",
+              employeeId: employee.id,
+              employeeEmail,
+              employeeName,
+              employeeNumber,
+              companyName,
+              companyCode,
+              note,
+              requestedAt: new Date().toISOString(),
+            }),
+          },
+        });
+      } catch (dbErr: any) {
+        console.warn("[Forgot Password] Could not write to db.employeeRequest:", dbErr.message);
+      }
     }
 
-    // 5. In-App Notification to matching Organization HR & Admins only
-    try {
-      const hrUsers = await db.user.findMany({
-        where: {
-          isActive: true,
-          role: {
-            code: { in: ["SUPER_ADMIN", "ADMIN", "HR", "CEO"] },
-          },
-          OR: [
-            { role: { code: "SUPER_ADMIN" } },
-            { employee: { organizationId: orgId } },
-            { memberships: { some: { organizationId: orgId, status: "ACTIVE" } } },
-          ],
-        },
-        select: { id: true, email: true },
-      });
-
-      if (hrUsers.length > 0) {
-        await db.notification.createMany({
-          data: hrUsers.map((hrUser) => ({
-            organizationId: orgId,
-            userId: hrUser.id,
-            type: "PASSWORD_RESET_REQUEST",
-            title: `🔑 [${companyName}] Password Reset: ${employeeName}`,
-            message: `Employee ${employeeName} (${employeeNumber}) of ${companyName} requested a password reset. Note: "${note || "Standard recovery"}". Click to assign credentials.`,
-            priority: "HIGH",
-            actionUrl: `/app/hr/password-resets?requestId=${storedRequest.id}`,
-          })),
-        });
-      }
-    } catch {}
-
-    // 6. Forward Email to Designated HR of Company A or Company B
+    // 3. Generate single-use, 30-minute cryptographic reset token & send link directly to user's email
     const appUrl = resolvePublicAppUrl(req);
-    const hrActionUrl = `${appUrl}/app/hr/password-resets?requestId=${storedRequest.id}`;
-
-    const hrEmailResult = await EmailService.sendPasswordResetAlertToHr({
-      hrEmail: designatedHrEmail,
+    const { rawToken } = await createPasswordResetToken({
+      userId: targetUserId,
+      employeeId: targetEmployeeId,
+      email: employeeEmail,
       employeeName,
       employeeNumber,
-      employeeEmail,
-      designation,
-      departmentName,
       companyName,
-      companyCode,
-      note,
-      actionUrl: hrActionUrl,
+      requestNumber,
     });
 
-    // 7. Acknowledgment email to employee
+    const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    let emailDispatched = false;
     if (employeeEmail) {
-      await EmailService.sendPasswordResetRequestAckToEmployee({
+      const emailResult = await EmailService.sendPasswordResetLinkToEmployee({
         employeeName,
         employeeEmail,
         employeeNumber,
         companyName,
+        resetUrl,
+        expiresMinutes: 30,
         requestNumber,
-      }).catch(() => {});
+      }).catch(() => ({ success: false }));
+      emailDispatched = Boolean(emailResult?.success);
     }
 
-    // 8. Audit Logging
+    // 4. Audit Logging
     try {
       AuditService.logMutation({
-        actorId: employee.id,
-        action: "PASSWORD_RESET_REQUESTED",
-        entity: "Employee",
-        entityId: employee.id,
+        actorId: targetUserId,
+        organizationId: orgId,
+        action: "PASSWORD_RESET_LINK_REQUESTED",
+        entity: "User",
+        entityId: targetUserId,
         newValue: {
           identifier: rawIdentifier,
           company: companyName,
-          companyCode,
           requestNumber,
-          hrAlerted: hrEmailResult.success,
-          designatedHrEmail,
+          emailDispatched,
         },
       }).catch(() => {});
     } catch {}
 
     return successResponse({
       submitted: true,
-      message: "If an active employee account matching this identifier exists, your password recovery request has been forwarded to Human Resources.",
+      message: GENERIC_SUCCESS_MESSAGE,
     });
   } catch (error: any) {
     console.error("[Forgot Password API Error]:", error);
