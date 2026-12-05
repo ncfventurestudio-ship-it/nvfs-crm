@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { ExecutiveDashboardService, ExecutiveDashboardFilters } from "@/services/executive-dashboard.service";
 import { errorResponse } from "@/lib/api-response";
+import { csvCell, CSV_SECURITY_HEADERS } from "@/lib/csv-safe";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +23,31 @@ export async function GET(req: NextRequest) {
 
     if (format === "csv") {
       const rows: string[] = [];
-      rows.push(`"CTO ENGINEERING REPORT - ${data.organizationName.replace(/"/g, '""')}"`);
-      rows.push(`"As of: ${new Date(data.asOf).toLocaleString("en-IN")}"`);
+      rows.push(csvCell(`CTO ENGINEERING REPORT - ${data.organizationName}`));
+      rows.push(csvCell(`As of: ${new Date(data.asOf).toLocaleString("en-IN")}`));
       rows.push("");
       rows.push('"--- ENGINEERING KPIS ---"');
       rows.push('"Active Projects","Delayed Projects","Open Incidents","Critical Incidents","Completion Rate","Tech Spend (INR)"');
-      rows.push(`"${data.kpis.activeProjectsCount}","${data.kpis.delayedProjectsCount}","${data.kpis.openIncidentsCount}","${data.kpis.criticalIncidentsCount}","${data.kpis.taskCompletionRate}%","${data.kpis.techExpenditure}"`);
+      rows.push([
+        csvCell(data.kpis.activeProjectsCount),
+        csvCell(data.kpis.delayedProjectsCount),
+        csvCell(data.kpis.openIncidentsCount),
+        csvCell(data.kpis.criticalIncidentsCount),
+        csvCell(`${data.kpis.taskCompletionRate}%`),
+        csvCell(data.kpis.techExpenditure),
+      ].join(","));
       rows.push("");
       rows.push('"--- OPERATIONAL INCIDENTS ---"');
       rows.push('"Incident","Severity","Status","Project","Assignee","Created"');
       data.incidents.forEach((i) => {
-        rows.push(`"${i.title.replace(/"/g, '""')}","${i.severity}","${i.status}","${i.operation.replace(/"/g, '""')}","${i.assignedTo}","${new Date(i.createdAt).toLocaleDateString("en-IN")}"`);
+        rows.push([
+          csvCell(i.title),
+          csvCell(i.severity),
+          csvCell(i.status),
+          csvCell(i.operation),
+          csvCell(i.assignedTo),
+          csvCell(new Date(i.createdAt).toLocaleDateString("en-IN")),
+        ].join(","));
       });
 
       const csvContent = rows.join("\n");
@@ -43,6 +58,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${filename}"`,
+          ...CSV_SECURITY_HEADERS,
         },
       });
     }
@@ -53,6 +69,7 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        ...CSV_SECURITY_HEADERS,
       },
     });
   } catch (error: any) {

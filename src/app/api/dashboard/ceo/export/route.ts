@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { CeoDashboardService, CeoDashboardFilters } from "@/services/ceo-dashboard.service";
 import { errorResponse } from "@/lib/api-response";
+import { csvCell, CSV_SECURITY_HEADERS } from "@/lib/csv-safe";
 
 export const dynamic = "force-dynamic";
 
@@ -29,34 +30,42 @@ export async function GET(req: NextRequest) {
     if (format === "csv") {
       // Build a multi-section executive summary CSV
       const rows: string[] = [];
-      rows.push(`"CEO EXECUTIVE REPORT - ${data.organizationName.replace(/"/g, '""')}"`);
-      rows.push(`"As of: ${new Date(data.asOf).toLocaleString("en-IN")}"`);
-      rows.push(`"Reporting Interval: ${data.filters.dateRange}"`);
+      rows.push(csvCell(`CEO EXECUTIVE REPORT - ${data.organizationName}`));
+      rows.push(csvCell(`As of: ${new Date(data.asOf).toLocaleString("en-IN")}`));
+      rows.push(csvCell(`Reporting Interval: ${data.filters.dateRange}`));
       rows.push("");
 
       // Section 1: Top KPIs
       rows.push('"--- EXECUTIVE KPIS ---"');
       rows.push('"Metric","Current Period (INR)","Previous Period (INR)","Change (%)"');
-      rows.push(`"Revenue","${data.kpis.revenue.current}","${data.kpis.revenue.previous}","${data.kpis.revenue.changePercent}%"`);
-      rows.push(`"Expenses","${data.kpis.expenses.current}","${data.kpis.expenses.previous}","${data.kpis.expenses.changePercent}%"`);
-      rows.push(`"Net Operating Profit","${data.kpis.netProfit.current}","${data.kpis.netProfit.previous}","${data.kpis.netProfit.changePercent}%"`);
-      rows.push(`"Outstanding Receivables","${data.kpis.receivables.total}","N/A","Overdue: ${data.kpis.receivables.overdue}"`);
-      rows.push(`"Net Cash Position","${data.kpis.cashPosition.amount}","N/A","${data.kpis.cashPosition.label}"`);
+      rows.push([csvCell("Revenue"), csvCell(data.kpis.revenue.current), csvCell(data.kpis.revenue.previous), csvCell(`${data.kpis.revenue.changePercent}%`)].join(","));
+      rows.push([csvCell("Expenses"), csvCell(data.kpis.expenses.current), csvCell(data.kpis.expenses.previous), csvCell(`${data.kpis.expenses.changePercent}%`)].join(","));
+      rows.push([csvCell("Net Operating Profit"), csvCell(data.kpis.netProfit.current), csvCell(data.kpis.netProfit.previous), csvCell(`${data.kpis.netProfit.changePercent}%`)].join(","));
+      rows.push([csvCell("Outstanding Receivables"), csvCell(data.kpis.receivables.total), csvCell("N/A"), csvCell(`Overdue: ${data.kpis.receivables.overdue}`)].join(","));
+      rows.push([csvCell("Net Cash Position"), csvCell(data.kpis.cashPosition.amount), csvCell("N/A"), csvCell(data.kpis.cashPosition.label)].join(","));
       rows.push("");
 
       // Section 2: CRM & Customers
       rows.push('"--- CRM & CUSTOMER PORTFOLIO ---"');
       rows.push('"Total Customers","Active Customers","New Leads","Pipeline Value (INR)","Won Deals","Win Rate"');
-      rows.push(`"${data.crm.topCustomers.length}","${data.customerHealth.activeCustomers}","${data.crm.metrics.newLeads}","${data.crm.metrics.pipelineValue}","${data.crm.metrics.wonDeals}","${data.crm.metrics.conversionRate}%"`);
+      rows.push([csvCell(data.crm.topCustomers.length), csvCell(data.customerHealth.activeCustomers), csvCell(data.crm.metrics.newLeads), csvCell(data.crm.metrics.pipelineValue), csvCell(data.crm.metrics.wonDeals), csvCell(`${data.crm.metrics.conversionRate}%`)].join(","));
       rows.push("");
 
       // Section 3: Operations
       rows.push('"--- OPERATIONS & DELAYS ---"');
       rows.push('"Active Operations","Completed","Delayed Operations"');
-      rows.push(`"${data.kpis.operations.active}","${data.kpis.operations.completed}","${data.kpis.operations.delayed}"`);
+      rows.push([csvCell(data.kpis.operations.active), csvCell(data.kpis.operations.completed), csvCell(data.kpis.operations.delayed)].join(","));
       rows.push('"Delayed Operation","Client","Owner","Progress","Due Date","Days Delayed","Risk"');
       data.operationsOverview.delayedOperations.forEach((op: any) => {
-        rows.push(`"${op.name.replace(/"/g, '""')}","${op.clientName.replace(/"/g, '""')}","${op.ownerName}","${op.progress}%","${new Date(op.expectedCompletionDate).toLocaleDateString("en-IN")}","${op.daysDelayed} days","${op.riskLevel}"`);
+        rows.push([
+          csvCell(op.name),
+          csvCell(op.clientName),
+          csvCell(op.ownerName),
+          csvCell(`${op.progress}%`),
+          csvCell(new Date(op.expectedCompletionDate).toLocaleDateString("en-IN")),
+          csvCell(`${op.daysDelayed} days`),
+          csvCell(op.riskLevel),
+        ].join(","));
       });
       rows.push("");
 
@@ -64,7 +73,13 @@ export async function GET(req: NextRequest) {
       rows.push('"--- CEO PENDING APPROVALS ---"');
       rows.push('"Title","Category","Requester","Priority","Date"');
       data.approvalCenter.items.forEach((app: any) => {
-        rows.push(`"${app.title.replace(/"/g, '""')}","${app.entityType}","${app.requestedByName}","${app.priority}","${new Date(app.createdAt).toLocaleDateString("en-IN")}"`);
+        rows.push([
+          csvCell(app.title),
+          csvCell(app.entityType),
+          csvCell(app.requestedByName),
+          csvCell(app.priority),
+          csvCell(new Date(app.createdAt).toLocaleDateString("en-IN")),
+        ].join(","));
       });
 
       const csvContent = rows.join("\n");
@@ -75,6 +90,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${filename}"`,
+          ...CSV_SECURITY_HEADERS,
         },
       });
     }

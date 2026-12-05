@@ -21,7 +21,11 @@ export async function GET(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
-    const orgId = user.employee.organizationId;
+    if (!SalaryService.isPrivilegedPayrollUser(user)) {
+      return errorResponse("Forbidden: Restricted to payroll administrators", "FORBIDDEN", 403);
+    }
+
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
     const periods = await db.payrollPeriod.findMany({
       where: { organizationId: orgId },
       orderBy: { code: "desc" },
@@ -46,7 +50,7 @@ export async function POST(req: NextRequest) {
       return errorResponse("Forbidden: Restricted to payroll administrators", "FORBIDDEN", 403);
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
     const body = await req.json();
     const parse = createPeriodSchema.safeParse(body);
     if (!parse.success) {

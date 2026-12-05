@@ -16,9 +16,9 @@ export async function GET(
 
     const { id } = await params;
 
-    // Check permission to access this employee profile
+    // Check permission & organization boundary to access this employee profile
     const allowed = await RbacService.canAccessEmployee(user, id);
-    if (!allowed && user.employee?.id !== id) {
+    if (!allowed) {
       return errorResponse("Forbidden: You do not have permission to view this profile", "FORBIDDEN", 403);
     }
 
@@ -46,33 +46,27 @@ export async function PUT(
 
     const { id } = await params;
 
-    // Self-edit is allowed for own profile completion, or HR / Admin / CEO / CXO / Dept Head of that employee
     const isSelf = user.employee?.id === id;
-    const isLeadership = [
-      "SUPER_ADMIN",
-      "ADMIN",
-      "CEO",
-      "CHAIRPERSON",
-      "HR",
-      "COO",
-      "CFO",
-      "CTO",
-      "CIO",
-      "CMO",
-      "DEPARTMENT_HEAD",
-    ].includes(user.roleCode);
+    const isAdminOrHr = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR"].includes(user.roleCode);
     const hasPermission = await RbacService.hasPermission(user.id, "employees.employee.update");
     const canAccess = await RbacService.canAccessEmployee(user, id);
 
-    if (!isSelf && !isLeadership && !hasPermission && !canAccess) {
+    // Must pass organization-isolated canAccess AND be self or authorized HR/Admin
+    if (!canAccess || (!isSelf && !isAdminOrHr && !hasPermission)) {
       return errorResponse("Forbidden: You cannot modify this employee profile", "FORBIDDEN", 403);
     }
 
     const body = await req.json();
-    const updatedDossier = await EmployeeOnboardingService.updateEmployeeProfile(id, body, user.id);
+    const updatedDossier = await EmployeeOnboardingService.updateEmployeeProfile(id, body, user.id, {
+      allowPrivilegedAccountChanges: !isSelf && (isAdminOrHr || hasPermission),
+      actorRoleCode: user.roleCode,
+    });
 
     return successResponse(updatedDossier);
   } catch (error: any) {
+    if (typeof error?.message === "string" && error.message.startsWith("FORBIDDEN:")) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Employee Profile PUT Error]:", error);
     return errorResponse(error.message || "Failed to update profile", "INTERNAL_ERROR", 500);
   }

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,6 +9,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const { searchParams } = new URL(req.url);
@@ -16,7 +19,8 @@ export async function GET(req: NextRequest) {
     const vendorId = searchParams.get("vendorId");
 
     if (isDbCircuitOpen()) {
-      return successResponse(AccountsStore.getBills(orgId, status || undefined, vendorId || undefined));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getBills(orgId, status || undefined, vendorId || undefined));
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -45,7 +49,8 @@ export async function GET(req: NextRequest) {
       return successResponse(bills);
     } catch (dbErr) {
       recordDbFailure(dbErr);
-      return successResponse(AccountsStore.getBills(orgId, status || undefined, vendorId || undefined));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getBills(orgId, status || undefined, vendorId || undefined));
+      return errorResponse("Failed to fetch bills", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Bills GET Error]:", error);
@@ -57,20 +62,29 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
     const { vendorId, billDate, dueDate, items, notes, terms } = body;
 
     if (!vendorId) return errorResponse("Vendor is required", "BAD_REQUEST", 400);
-    if (!items || !items.length) return errorResponse("At least one line item is required", "BAD_REQUEST", 400);
+    if (!items || !Array.isArray(items) || !items.length) {
+      return errorResponse("At least one line item is required", "BAD_REQUEST", 400);
+    }
 
     let subtotal = 0;
     let taxAmount = 0;
-    const computedItems = items.map((it: any) => {
-      const qty = Number(it.quantity) || 1;
-      const price = Number(it.unitPrice) || 0;
-      const rate = Number(it.taxRate) || 0;
+    const computedItems = [];
+    for (const it of items) {
+      const qty = Number(it.quantity ?? 1);
+      const price = Number(it.unitPrice ?? 0);
+      const rate = Number(it.taxRate ?? 0);
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0 || !Number.isFinite(rate) || rate < 0) {
+        return errorResponse("Invalid line item quantities, unit price, or tax rate", "BAD_REQUEST", 400);
+      }
       const base = qty * price;
       const tax = (base * rate) / 100;
       const total = base + tax;
@@ -78,20 +92,23 @@ export async function POST(req: NextRequest) {
       subtotal += base;
       taxAmount += tax;
 
-      return {
+      computedItems.push({
         description: it.description || "Vendor Purchase",
         quantity: qty,
         unitPrice: price,
         discount: 0,
         taxRate: rate,
         amount: total,
-      };
-    });
+      });
+    }
 
     const total = subtotal + taxAmount;
     const billNumber = `BILL-${Date.now().toString().slice(-6)}`;
 
     if (isDbCircuitOpen()) {
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
+      }
       const vendor = AccountsStore.getVendors(orgId).find((v) => v.id === vendorId);
       const newBill = AccountsStore.addInvoice({
         id: `bill_${orgId}_${Date.now()}`,
@@ -132,6 +149,14 @@ export async function POST(req: NextRequest) {
     }
 
     try {
+      const vendorExists = await db.vendor.findFirst({
+        where: { id: vendorId, organizationId: orgId },
+        select: { id: true },
+      });
+      if (!vendorExists) {
+        return errorResponse("Vendor not found in current organization", "NOT_FOUND", 404);
+      }
+
       const bill = await db.invoice.create({
         data: {
           organizationId: orgId,
@@ -161,6 +186,9 @@ export async function POST(req: NextRequest) {
       return successResponse(bill, 201);
     } catch (dbErr) {
       recordDbFailure(dbErr);
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Failed to create bill", "INTERNAL_ERROR", 500);
+      }
       const vendor = AccountsStore.getVendors(orgId).find((v) => v.id === vendorId);
       const fallbackBill = AccountsStore.addInvoice({
         id: `bill_${orgId}_${Date.now()}`,

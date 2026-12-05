@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { isOfflineDevAuthEnabled } from "@/lib/auth";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
@@ -67,7 +69,7 @@ export class CalendarService {
       departmentId?: string;
     }
   ): Promise<UnifiedCalendarItem[]> {
-    const orgId = user.employee?.organizationId || user.activeCompany?.id || "org_nfvs_corp";
+    const orgId = resolveAuthorizedOrgId(user);
     const { startDate, endDate, types } = options;
 
     const includeAll = !types || types.length === 0 || types.includes("ALL");
@@ -90,9 +92,10 @@ export class CalendarService {
               creator: { select: { firstName: true, lastName: true } },
             },
           }),
-          400
+          10000
         );
       } catch (e: any) {
+        if (!isOfflineDevAuthEnabled()) throw e;
         console.warn("[CalendarService] DB query failed, using CalendarStore:", e.message);
         const stored = CalendarStore.getByOrgAndDateRange(orgId, startDate, endDate);
         calEvents = stored.map((s) => ({
@@ -520,8 +523,21 @@ export class CalendarService {
    * Schedule a new corporate meeting or event
    */
   static async createEvent(user: AuthenticatedUser, data: CreateEventInput) {
-    const orgId = user.employee?.organizationId || user.activeCompany?.id || "org_nfvs_corp";
+    const orgId = resolveAuthorizedOrgId(user);
     const creatorId = user.employee?.id || user.id;
+
+    if (data.meetUrl) {
+      const lower = data.meetUrl.trim().toLowerCase();
+      if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+        throw new Error("Meeting URL must use http:// or https://");
+      }
+    }
+    if (data.departmentId) {
+      await assertRecordInOrg(db.department, data.departmentId, orgId, "Department");
+    }
+    if (data.relatedTaskId) {
+      await assertRecordInOrg(db.task, data.relatedTaskId, orgId, "Task");
+    }
 
     let event: any = null;
 
@@ -545,13 +561,14 @@ export class CalendarService {
           },
           include: { creator: true },
         }),
-        400
+        10000
       );
     } catch (dbErr: any) {
+      if (!isOfflineDevAuthEnabled()) throw dbErr;
       console.warn(`[CalendarService] Database offline (${dbErr?.message || dbErr}), saving in CalendarStore.`);
     }
 
-    if (!event) {
+    if (!event && isOfflineDevAuthEnabled()) {
       // Offline fallback: save in resilient CalendarStore
       const creatorFirstName = user.employee?.firstName || user.email?.split("@")[0] || "Corporate";
       const creatorLastName = user.employee?.lastName || "Admin";

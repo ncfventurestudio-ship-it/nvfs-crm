@@ -40,9 +40,9 @@ export class AITools {
         ...(params.search
           ? {
               OR: [
-                { name: { contains: params.search, mode: "insensitive" } },
-                { code: { contains: params.search, mode: "insensitive" } },
-                { industry: { contains: params.search, mode: "insensitive" } },
+                { name: { contains: params.search } },
+                { code: { contains: params.search } },
+                { industry: { contains: params.search } },
               ],
             }
           : {}),
@@ -87,9 +87,9 @@ export class AITools {
         ...(params.search
           ? {
               OR: [
-                { firstName: { contains: params.search, mode: "insensitive" } },
-                { lastName: { contains: params.search, mode: "insensitive" } },
-                { companyName: { contains: params.search, mode: "insensitive" } },
+                { firstName: { contains: params.search } },
+                { lastName: { contains: params.search } },
+                { companyName: { contains: params.search } },
               ],
             }
           : {}),

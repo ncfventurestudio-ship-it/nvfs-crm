@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,10 +9,14 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     if (isDbCircuitOpen()) {
-      return successResponse(AccountsStore.getTaxSummary(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getTaxSummary(orgId));
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -29,7 +33,8 @@ export async function GET(req: NextRequest) {
       return successResponse({ rates, settings });
     } catch (dbErr) {
       recordDbFailure(dbErr);
-      return successResponse(AccountsStore.getTaxSummary(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getTaxSummary(orgId));
+      return errorResponse("Failed to fetch tax configuration", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Tax GET Error]:", error);
@@ -41,16 +46,23 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
     const { name, code, rate, type, cgst, sgst, igst, isDefault } = body;
 
-    if (!name || !code || rate === undefined) {
-      return errorResponse("Tax Name, Code, and Rate are required", "BAD_REQUEST", 400);
+    const taxRateNum = Number(rate);
+    if (!name || !code || rate === undefined || !Number.isFinite(taxRateNum) || taxRateNum < 0) {
+      return errorResponse("Tax Name, Code, and non-negative Rate are required", "BAD_REQUEST", 400);
     }
 
     if (isDbCircuitOpen()) {
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
+      }
       return successResponse(
         {
           id: `tax_${orgId}_${Date.now()}`,
@@ -84,6 +96,9 @@ export async function POST(req: NextRequest) {
       return successResponse(taxRate, 201);
     } catch (dbErr) {
       recordDbFailure(dbErr);
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Failed to configure tax rate", "INTERNAL_ERROR", 500);
+      }
       return successResponse(
         {
           id: `tax_${orgId}_${Date.now()}`,

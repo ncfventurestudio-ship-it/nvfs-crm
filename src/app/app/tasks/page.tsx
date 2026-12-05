@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { fetchCrmEmployees, fetchCrmClients } from "@/lib/crm-cache";
 import {
   CheckSquare,
   Plus,
@@ -369,33 +370,13 @@ export default function TasksPage() {
     : null;
 
   const fetchEmployees = useCallback(async () => {
-    try {
-      const url = activeCompanyId
-        ? `/api/employees?limit=200&organizationId=${encodeURIComponent(activeCompanyId)}`
-        : "/api/employees?limit=200";
-      const res = await fetch(url, {
-        headers: activeCompanyId ? { "x-company-id": activeCompanyId } : {},
-      });
-      const data = await res.json();
-      if (data.success) {
-        const list = Array.isArray(data.data) ? data.data : (data.data?.employees || data.data?.items || []);
-        setEmployees(list);
-      }
-    } catch (err) {
-      console.error("fetchEmployees error:", err);
-    }
+    const list = await fetchCrmEmployees(activeCompanyId || undefined);
+    setEmployees(list.map((e) => ({ id: e.id, firstName: e.firstName, lastName: e.lastName, designation: e.designation || "" })));
   }, [activeCompanyId]);
 
   const fetchClients = useCallback(async () => {
-    try {
-      const res = await fetch("/api/crm/clients?limit=200", {
-        headers: activeCompanyId ? { "x-company-id": activeCompanyId } : {},
-      });
-      const data = await res.json();
-      if (data.success && data.data.clients) {
-        setClients(data.data.clients);
-      }
-    } catch {}
+    const list = await fetchCrmClients(activeCompanyId || undefined);
+    setClients(list);
   }, [activeCompanyId]);
 
   useEffect(() => {

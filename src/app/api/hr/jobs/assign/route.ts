@@ -1,7 +1,19 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { HrJobService } from "@/services/hr-job.service";
+import { z } from "zod";
+
+const assignJobSchema = z.object({
+  employeeId: z.string().min(1),
+  title: z.string().trim().min(2).max(200),
+  description: z.string().optional(),
+  departmentId: z.string().optional(),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+  dueDate: z.string().optional(),
+  estimatedHours: z.number().min(0).optional(),
+});
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,6 +26,7 @@ export async function POST(req: NextRequest) {
     const isHr =
       user.roleCode === "HR" ||
       user.roleCode === "SUPER_ADMIN" ||
+      user.roleCode === "ADMIN" ||
       user.permissions?.includes("hr.employee.manage");
 
     if (!isHr) {
@@ -25,25 +38,25 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { employeeId, title, description, departmentId, priority, dueDate, estimatedHours } =
-      body;
+    const parse = assignJobSchema.safeParse(body);
+    if (!parse.success) {
+      return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
 
-    if (!employeeId || !title) {
-      return errorResponse(
-        "Target employee and job title are required",
-        "VALIDATION_ERROR",
-        400
-      );
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
+    if (parse.data.departmentId) {
+      const dept = await db.department.findFirst({
+        where: { id: parse.data.departmentId, organizationId: orgId },
+        select: { id: true },
+      });
+      if (!dept) {
+        return errorResponse("Forbidden: Department does not belong to active organization", "FORBIDDEN", 403);
+      }
     }
 
     const job = await HrJobService.assignJob(user, {
-      employeeId,
-      title,
-      description,
-      departmentId,
-      priority,
-      dueDate,
-      estimatedHours,
+      ...parse.data,
+      description: parse.data.description ?? "",
     });
 
     return successResponse(job, 201);

@@ -12,12 +12,17 @@ import {
   BadgeCheck,
   Settings,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { SystemRoleCode } from "@/types";
 import { NotificationBell } from "@/modules/notifications/components/notification-bell";
 import { CommunicationHeaderWidget } from "@/modules/communications/components/communication-header-widget";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useAuth } from "@/components/providers/auth-provider";
-import { CrmGlobalSearchDialog } from "@/components/common/crm-global-search-dialog";
+
+const CrmGlobalSearchDialog = dynamic(
+  () => import("@/components/common/crm-global-search-dialog").then((m) => m.CrmGlobalSearchDialog),
+  { ssr: false }
+);
 
 interface HeaderProps {
   currentRole?: SystemRoleCode;
@@ -246,11 +251,13 @@ export function Header({ currentRole = "SUPER_ADMIN", onRoleChange }: HeaderProp
         </div>
       </div>
 
-      {/* Global CRM Search & Command Palette Modal */}
-      <CrmGlobalSearchDialog
-        isOpen={globalSearchOpen}
-        onClose={() => setGlobalSearchOpen(false)}
-      />
+      {/* Global CRM Search & Command Palette Modal (lazy-loaded on open) */}
+      {globalSearchOpen && (
+        <CrmGlobalSearchDialog
+          isOpen={globalSearchOpen}
+          onClose={() => setGlobalSearchOpen(false)}
+        />
+      )}
     </header>
   );
 }

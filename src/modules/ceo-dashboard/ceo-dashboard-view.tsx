@@ -1,9 +1,17 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { CeoHeader } from "./ceo-header";
 import { CeoKpiGrid } from "./ceo-kpi-grid";
-import { CeoFinancialCharts } from "./ceo-financial-charts";
+
+const CeoFinancialCharts = dynamic(
+  () => import("./ceo-financial-charts").then((m) => m.CeoFinancialCharts),
+  {
+    ssr: false,
+    loading: () => <div className="h-72 w-full rounded-xl border border-slate-800 bg-slate-900/40 animate-pulse" />,
+  }
+);
 import { CeoSalesFunnel } from "./ceo-sales-funnel";
 import { CeoCustomerHealth } from "./ceo-customer-health";
 import { CeoOperationsOverview } from "./ceo-operations-overview";

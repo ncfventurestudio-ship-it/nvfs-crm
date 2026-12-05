@@ -108,7 +108,7 @@ export class CrmSearchService {
       };
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     // Build base scoped filters for each entity
     const [leadScope, clientScope, oppScope] = await Promise.all([
@@ -121,11 +121,11 @@ export class CrmSearchService {
     const leadWhere: any = {
       ...leadScope,
       OR: [
-        { firstName: { contains: cleanQuery, mode: "insensitive" } },
-        { lastName: { contains: cleanQuery, mode: "insensitive" } },
-        { companyName: { contains: cleanQuery, mode: "insensitive" } },
-        { email: { contains: cleanQuery, mode: "insensitive" } },
-        { phone: { contains: cleanQuery, mode: "insensitive" } },
+        { firstName: { contains: cleanQuery } },
+        { lastName: { contains: cleanQuery } },
+        { companyName: { contains: cleanQuery } },
+        { email: { contains: cleanQuery } },
+        { phone: { contains: cleanQuery } },
       ],
     };
 
@@ -133,11 +133,11 @@ export class CrmSearchService {
     const clientWhere: any = {
       ...clientScope,
       OR: [
-        { name: { contains: cleanQuery, mode: "insensitive" } },
-        { code: { contains: cleanQuery, mode: "insensitive" } },
-        { email: { contains: cleanQuery, mode: "insensitive" } },
-        { phone: { contains: cleanQuery, mode: "insensitive" } },
-        { industry: { contains: cleanQuery, mode: "insensitive" } },
+        { name: { contains: cleanQuery } },
+        { code: { contains: cleanQuery } },
+        { email: { contains: cleanQuery } },
+        { phone: { contains: cleanQuery } },
+        { industry: { contains: cleanQuery } },
       ],
     };
 
@@ -145,10 +145,10 @@ export class CrmSearchService {
     const oppWhere: any = {
       ...oppScope,
       OR: [
-        { name: { contains: cleanQuery, mode: "insensitive" } },
-        { client: { name: { contains: cleanQuery, mode: "insensitive" } } },
-        { owner: { firstName: { contains: cleanQuery, mode: "insensitive" } } },
-        { owner: { lastName: { contains: cleanQuery, mode: "insensitive" } } },
+        { name: { contains: cleanQuery } },
+        { client: { name: { contains: cleanQuery } } },
+        { owner: { firstName: { contains: cleanQuery } } },
+        { owner: { lastName: { contains: cleanQuery } } },
       ],
     };
 
@@ -157,9 +157,9 @@ export class CrmSearchService {
     const taskWhere: any = {
       organizationId: orgId,
       OR: [
-        { title: { contains: cleanQuery, mode: "insensitive" } },
-        { description: { contains: cleanQuery, mode: "insensitive" } },
-        { client: { name: { contains: cleanQuery, mode: "insensitive" } } },
+        { title: { contains: cleanQuery } },
+        { description: { contains: cleanQuery } },
+        { client: { name: { contains: cleanQuery } } },
       ],
     };
     if (!isExec && user.roleCode !== "DEPARTMENT_HEAD") {
@@ -174,22 +174,42 @@ export class CrmSearchService {
     const meetingWhere: any = {
       organizationId: orgId,
       OR: [
-        { title: { contains: cleanQuery, mode: "insensitive" } },
-        { description: { contains: cleanQuery, mode: "insensitive" } },
-        { location: { contains: cleanQuery, mode: "insensitive" } },
+        { title: { contains: cleanQuery } },
+        { description: { contains: cleanQuery } },
+        { location: { contains: cleanQuery } },
       ],
     };
+    if (!isExec && user.roleCode !== "DEPARTMENT_HEAD") {
+      meetingWhere.AND = [
+        {
+          OR: [
+            { organizerId: user.employee.id },
+            { relatedClient: { ownerId: user.employee.id } },
+          ],
+        },
+      ];
+    }
 
     // Proposal (CrmActivity type: PROPOSAL) where clause
     const proposalWhere: any = {
       organizationId: orgId,
       type: "PROPOSAL",
       OR: [
-        { subject: { contains: cleanQuery, mode: "insensitive" } },
-        { description: { contains: cleanQuery, mode: "insensitive" } },
-        { client: { name: { contains: cleanQuery, mode: "insensitive" } } },
+        { subject: { contains: cleanQuery } },
+        { description: { contains: cleanQuery } },
+        { client: { name: { contains: cleanQuery } } },
       ],
     };
+    if (!isExec && user.roleCode !== "DEPARTMENT_HEAD") {
+      proposalWhere.AND = [
+        {
+          OR: [
+            { performedById: user.employee.id },
+            { client: { ownerId: user.employee.id } },
+          ],
+        },
+      ];
+    }
 
     // Contact where clause: Only contacts from authorized clients
     const contactWhere: any = {
@@ -198,11 +218,11 @@ export class CrmSearchService {
         ...(clientScope.ownerId ? { ownerId: clientScope.ownerId } : {}),
       },
       OR: [
-        { firstName: { contains: cleanQuery, mode: "insensitive" } },
-        { lastName: { contains: cleanQuery, mode: "insensitive" } },
-        { email: { contains: cleanQuery, mode: "insensitive" } },
-        { phone: { contains: cleanQuery, mode: "insensitive" } },
-        { designation: { contains: cleanQuery, mode: "insensitive" } },
+        { firstName: { contains: cleanQuery } },
+        { lastName: { contains: cleanQuery } },
+        { email: { contains: cleanQuery } },
+        { phone: { contains: cleanQuery } },
+        { designation: { contains: cleanQuery } },
       ],
     };
 

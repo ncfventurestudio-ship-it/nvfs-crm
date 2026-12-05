@@ -3,9 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 // ==========================================
@@ -14,18 +13,18 @@ datasource db {
 
 model Organization {
   id          String       @id @default(cuid())
-  name        String
+  name        String @db.LongText
   code        String       @unique // e.g. "NFVS-CORP"
-  legalName   String?
-  logo        String?
-  favicon     String?
+  legalName   String? @db.LongText
+  logo        String? @db.LongText
+  favicon     String? @db.LongText
   primaryColor String?     @default("#2563eb")
   secondaryColor String?   @default("#1e40af")
   industry    String?      @default("Technology & Enterprise Services")
-  website     String?
-  email       String?
-  phone       String?
-  address     String?
+  website     String? @db.LongText
+  email       String? @db.LongText
+  phone       String? @db.LongText
+  address     String? @db.LongText
   currency    String       @default("USD")
   timezone    String       @default("UTC")
   dateFormat  String       @default("YYYY-MM-DD")
@@ -123,10 +122,10 @@ model Department {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
+  name           String @db.LongText
   code           String       // e.g. "ENG", "HR", "FIN", "EXEC"
-  description    String?
-  managerId      String?      // Reference to an Employee who leads this department
+  description    String? @db.LongText
+  managerId      String? @db.LongText // Reference to an Employee who leads this department
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -159,10 +158,10 @@ model Team {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   departmentId   String
   department     Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
-  name           String
+  name           String @db.LongText
   code           String       // e.g. "FE-ENG", "BE-ENG", "QA-AUTOMATION"
-  description    String?
-  leaderId       String?      // Reference to Team Lead Employee ID
+  description    String? @db.LongText
+  leaderId       String? @db.LongText // Reference to Team Lead Employee ID
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -182,9 +181,9 @@ model Role {
   organizationId String?
   organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code           String           @unique // SUPER_ADMIN, ADMIN, CHAIRPERSON, CEO, CTO, CIO, CMO, CFO, COO, HR, DEPARTMENT_HEAD, MANAGER, TEAM_LEAD, EMPLOYEE
-  name           String
+  name           String @db.LongText
   level          Int              // 100 down to 10
-  description    String?
+  description    String? @db.LongText
   dataScope      String           @default("SELF") // SELF, TEAM, DEPARTMENT, BUSINESS_UNIT, COMPANY, GLOBAL
   status         String           @default("ACTIVE")
   createdAt      DateTime         @default(now())
@@ -205,9 +204,9 @@ model Permission {
   id          String           @id @default(cuid())
   code        String           @unique // e.g. "employees.employee.read", "hr.leave.approve"
   module      String           // e.g. "employees", "hr", "finance", "crm", "operations", "audit"
-  resource    String           // e.g. "employee", "leave", "attendance", "policy"
-  action      String           // e.g. "read", "create", "update", "delete", "approve"
-  description String?
+  resource    String @db.LongText // e.g. "employee", "leave", "attendance", "policy"
+  action      String @db.LongText // e.g. "read", "create", "update", "delete", "approve"
+  description String? @db.LongText
   createdAt   DateTime         @default(now())
 
   rolePermissions RolePermission[]
@@ -234,7 +233,7 @@ model RolePermission {
 model User {
   id           String     @id @default(cuid())
   email        String     @unique
-  passwordHash String
+  passwordHash String @db.LongText
   roleId       String
   role         Role       @relation(fields: [roleId], references: [id])
   isActive     Boolean    @default(true)
@@ -261,9 +260,9 @@ model Session {
   sessionTokenHash String    @unique
   userId           String
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activeCompanyId  String?
-  ipAddress        String?
-  userAgent        String?
+  activeCompanyId  String? @db.LongText
+  ipAddress        String? @db.LongText
+  userAgent        String? @db.LongText
   createdAt        DateTime  @default(now())
   expiresAt        DateTime
   revokedAt        DateTime?
@@ -272,6 +271,7 @@ model Session {
   @@index([userId])
   @@index([sessionTokenHash])
   @@index([expiresAt])
+  @@index([userId, revokedAt])
 }
 
 // ==========================================
@@ -296,14 +296,14 @@ model Employee {
   firstName        String
   lastName         String
   email            String       @unique
-  phone            String?
-  avatarUrl        String?
+  phone            String? @db.LongText
+  avatarUrl        String? @db.LongText
   designation      String       // e.g. "Chief Technology Officer", "Senior Staff Architect"
   employmentType   String       @default("FULL_TIME") // FULL_TIME, CONTRACT, PART_TIME, INTERN
   employmentStatus String       @default("ACTIVE")    // ACTIVE, PROBATION, ON_LEAVE, TERMINATED
   workMode         String       @default("ON_SITE")   // ON_SITE, REMOTE, HYBRID
   location         String       @default("Headquarters (New York)")
-  emergencyContact String?
+  emergencyContact String? @db.LongText
   hireDate         DateTime
   baseSalary       Float?
   currency         String       @default("USD")
@@ -313,9 +313,9 @@ model Employee {
   // Onboarding & Profile Verification Lifecycle
   onboardingStatus String       @default("COMPLETED") // PENDING_PROFILE, PENDING_VERIFICATION, PENDING_APPROVAL, COMPLETED, REJECTED
   profileCompletion Int         @default(100)         // 0-100 percentage
-  approvalNotes    String?
+  approvalNotes    String? @db.LongText
   approvedAt       DateTime?
-  approvedBy       String?
+  approvedBy       String? @db.LongText
   profile          EmployeeProfile?
   documents        EmployeeDocument[]
 
@@ -426,63 +426,63 @@ model EmployeeProfile {
   
   // 1. Personal Information
   dateOfBirth             DateTime?
-  gender                  String?      // MALE, FEMALE, NON_BINARY, OTHER
-  maritalStatus           String?      // SINGLE, MARRIED, DIVORCED, WIDOWED
-  bloodGroup              String?      // A+, A-, B+, B-, AB+, AB-, O+, O-
+  gender                  String? @db.LongText // MALE, FEMALE, NON_BINARY, OTHER
+  maritalStatus           String? @db.LongText // SINGLE, MARRIED, DIVORCED, WIDOWED
+  bloodGroup              String? @db.LongText // A+, A-, B+, B-, AB+, AB-, O+, O-
   nationality             String?      @default("Indian")
-  fatherOrSpouseName      String?
-  bio                     String?
+  fatherOrSpouseName      String? @db.LongText
+  bio                     String? @db.LongText
 
   // 3. Contact & Address
-  currentAddress          String?
-  permanentAddress        String?
-  personalEmail           String?
-  alternatePhone          String?
-  city                    String?
-  state                   String?
-  postalCode              String?
+  currentAddress          String? @db.LongText
+  permanentAddress        String? @db.LongText
+  personalEmail           String? @db.LongText
+  alternatePhone          String? @db.LongText
+  city                    String? @db.LongText
+  state                   String? @db.LongText
+  postalCode              String? @db.LongText
   country                 String?      @default("India")
 
   // 4. Government IDs
-  panNumber               String?
-  aadhaarNumber           String?
-  passportNumber          String?
+  panNumber               String? @db.LongText
+  aadhaarNumber           String? @db.LongText
+  passportNumber          String? @db.LongText
   passportExpiry          DateTime?
-  ssnOrNationalId         String?
-  taxId                   String?
+  ssnOrNationalId         String? @db.LongText
+  taxId                   String? @db.LongText
 
   // 5. Bank / Payroll
-  bankName                String?
-  accountHolderName       String?
-  accountNumber           String?
-  ifscOrRoutingCode       String?
-  branchName              String?
+  bankName                String? @db.LongText
+  accountHolderName       String? @db.LongText
+  accountNumber           String? @db.LongText
+  ifscOrRoutingCode       String? @db.LongText
+  branchName              String? @db.LongText
   accountType             String?      @default("SAVINGS") // SAVINGS, CURRENT, SALARY
-  upiId                   String?
+  upiId                   String? @db.LongText
 
   // 6. Emergency Contact
-  primaryContactName      String?
-  primaryContactRelation  String?
-  primaryContactPhone     String?
-  secondaryContactName    String?
-  secondaryContactRelation String?
-  secondaryContactPhone   String?
+  primaryContactName      String? @db.LongText
+  primaryContactRelation  String? @db.LongText
+  primaryContactPhone     String? @db.LongText
+  secondaryContactName    String? @db.LongText
+  secondaryContactRelation String? @db.LongText
+  secondaryContactPhone   String? @db.LongText
 
   // 7. Education
-  highestDegree           String?
-  institution             String?
-  fieldOfStudy            String?
+  highestDegree           String? @db.LongText
+  institution             String? @db.LongText
+  fieldOfStudy            String? @db.LongText
   graduationYear          Int?
-  gradeOrGpa              String?
-  certifications          String?
+  gradeOrGpa              String? @db.LongText
+  certifications          String? @db.LongText
 
   // 8. Professional Details
-  previousEmployer        String?
-  previousDesignation     String?
+  previousEmployer        String? @db.LongText
+  previousDesignation     String? @db.LongText
   totalExperienceYears    Float?       @default(0)
-  skills                  String?      // comma-separated or json array
-  linkedinUrl             String?
-  portfolioUrl            String?
+  skills                  String? @db.LongText // comma-separated or json array
+  linkedinUrl             String? @db.LongText
+  portfolioUrl            String? @db.LongText
 
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
@@ -495,16 +495,16 @@ model EmployeeDocument {
   employeeId         String
   employee           Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   
-  type               String       // RESUME, GOVT_ID, AADHAAR, PAN, PASSPORT, ADDRESS_PROOF, EDUCATION_CERTIFICATE, EXPERIENCE_LETTER, OFFER_LETTER, OTHER
-  title              String       // Display title e.g. "Aadhaar Card Front & Back"
-  fileName           String
-  fileUrl            String       // Storage path, data URL, or doc link
+  type               String @db.LongText // RESUME, GOVT_ID, AADHAAR, PAN, PASSPORT, ADDRESS_PROOF, EDUCATION_CERTIFICATE, EXPERIENCE_LETTER, OFFER_LETTER, OTHER
+  title              String @db.LongText // Display title e.g. "Aadhaar Card Front & Back"
+  fileName           String @db.LongText
+  fileUrl            String @db.LongText // Storage path, data URL, or doc link
   fileSize           Int?         // in bytes
-  mimeType           String?
+  mimeType           String? @db.LongText
   verificationStatus String       @default("PENDING") // PENDING, VERIFIED, REJECTED
-  verificationNotes  String?
+  verificationNotes  String? @db.LongText
   verifiedAt         DateTime?
-  verifiedBy         String?      // Verifier name / ID
+  verifiedBy         String? @db.LongText // Verifier name / ID
   uploadedAt         DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -522,7 +522,7 @@ model WorkDayConfig {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   dayOfWeek      Int          // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
-  dayName        String       // e.g. "Monday", "Sunday"
+  dayName        String @db.LongText // e.g. "Monday", "Sunday"
   isWorkingDay   Boolean      @default(true)
   workStartTime  String       @default("09:00")
   workEndTime    String       @default("18:00")
@@ -544,9 +544,9 @@ model Holiday {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   departmentId   String?      // Null = Organization-wide; Set = Department-specific
   department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  name           String       // e.g. "New Year's Day", "Thanksgiving"
+  name           String @db.LongText // e.g. "New Year's Day", "Thanksgiving"
   date           DateTime     // Date of holiday
-  description    String?
+  description    String? @db.LongText
   isRecurring    Boolean      @default(false)
   year           Int          @default(2026)
   createdAt      DateTime     @default(now())
@@ -564,13 +564,13 @@ model LeavePolicy {
   organizationId       String
   organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code                 String         // CL, EL, ML, LWP, C_OFF, HDW
-  name                 String         // "Casual Leave", "Emergency Leave", etc.
+  name                 String @db.LongText // "Casual Leave", "Emergency Leave", etc.
   annualAllowance      Float          // e.g. 12 for CL, 3 for EL, 3 for ML, 0 for LWP
   monthlyLimit         Float?         // e.g. 2 for CL (Max 2 CL per month)
   carryForward         Boolean        @default(false)
   requiresApproval     Boolean        @default(true)
   requiresDocumentation Boolean       @default(false) // e.g. doctor note for medical leave
-  description          String?
+  description          String? @db.LongText
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 
@@ -612,12 +612,12 @@ model LeaveRequest {
   startDate      DateTime
   endDate        DateTime
   daysCount      Float             // Business working days (excluding weekends & holidays)
-  reason         String
+  reason         String @db.LongText
   status         String            @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
   approvedById   String?
   approvedBy     Employee?         @relation("ApprovedByEmployee", fields: [approvedById], references: [id], onDelete: SetNull)
-  approvalNotes  String?
-  rejectionReason String?
+  approvalNotes  String? @db.LongText
+  rejectionReason String? @db.LongText
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -627,6 +627,8 @@ model LeaveRequest {
   @@index([status])
   @@index([startDate])
   @@index([endDate])
+  @@index([employeeId, status])
+  @@index([startDate, endDate])
 }
 
 // ==========================================
@@ -642,7 +644,7 @@ model AttendanceRecord {
   checkInTime    DateTime?
   checkOutTime   DateTime?
   workMode       String        @default("ON_SITE") // ON_SITE, REMOTE, HYBRID
-  remarks        String?
+  remarks        String? @db.LongText
   leaveRequestId String?
   leaveRequest   LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
@@ -664,9 +666,9 @@ model HrPolicy {
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   departmentId   String?       // Null = General company policy; Set = Department specific
   department     Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  title          String        // e.g. "Attendance & Work Schedule Policy"
+  title          String @db.LongText // e.g. "Attendance & Work Schedule Policy"
   category       String        @default("GENERAL") // GENERAL, WORKPLACE, CONDUCT, LEAVE_ATTENDANCE, BENEFITS
-  content        String        // Policy text/guidelines
+  content        String @db.LongText // Policy text/guidelines
   effectiveDate  DateTime
   version        String        @default("1.0")
   isMandatory    Boolean       @default(false)
@@ -687,12 +689,12 @@ model ComplianceRecord {
   organization            Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   responsibleDepartmentId String?
   responsibleDepartment   Department?   @relation(fields: [responsibleDepartmentId], references: [id], onDelete: SetNull)
-  item                    String        // Compliance requirement / filing
+  item                    String @db.LongText // Compliance requirement / filing
   dueDate                 DateTime
   status                  String        @default("PENDING") // PENDING, COMPLIANT, OVERDUE, UNDER_REVIEW
-  documentUrl             String?
+  documentUrl             String? @db.LongText
   reminderDate            DateTime?
-  notes                   String?
+  notes                   String? @db.LongText
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
 
@@ -714,11 +716,11 @@ model AuditLog {
   action         String        // e.g. "LEAVE_APPROVED", "ATTENDANCE_CHECK_IN", "USER_CREATED", "COMPANY_SWITCH"
   entity         String        // e.g. "LeaveRequest", "AttendanceRecord", "Company", "User"
   entityId       String?
-  previousValue  String?       // JSON previous state
-  newValue       String?       // JSON new state
-  metadata       String?       // JSON context (IP, route, reason)
-  ipAddress      String?
-  userAgent      String?
+  previousValue  String? @db.LongText // JSON previous state
+  newValue       String? @db.LongText // JSON new state
+  metadata       String? @db.LongText // JSON context (IP, route, reason)
+  ipAddress      String? @db.LongText
+  userAgent      String? @db.LongText
   createdAt      DateTime      @default(now())
 
   @@index([action])
@@ -759,7 +761,7 @@ model CompanySetting {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   category       String       @default("GENERAL") // BRANDING, SECURITY, WORKFLOW, NOTIFICATIONS, INTEGRATIONS
   key            String
-  value          String       // JSON or string config
+  value          String @db.LongText // JSON or string config
   updatedAt      DateTime     @updatedAt
 
   @@unique([organizationId, key])
@@ -771,7 +773,7 @@ model UserSetting {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   key            String
-  value          String       // JSON or string config
+  value          String @db.LongText // JSON or string config
   updatedAt      DateTime     @updatedAt
 
   @@unique([userId, key])
@@ -785,9 +787,9 @@ model UserSetting {
 model SystemSetting {
   id          String   @id @default(cuid())
   key         String   @unique
-  value       String
+  value       String @db.LongText
   category    String   @default("GENERAL")
-  description String?
+  description String? @db.LongText
   updatedAt   DateTime @updatedAt
 
   @@index([key])
@@ -802,14 +804,14 @@ model SalaryComponent {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code           String       // e.g. "BASIC", "HRA", "TA", "DA", "SPECIAL", "PF", "TAX", "BONUS"
-  name           String       // e.g. "Basic Salary", "House Rent Allowance"
-  type           String       // "EARNING", "DEDUCTION", "REIMBURSEMENT"
-  calcType       String       // "FIXED", "PERCENTAGE_OF_BASIC", "PERCENTAGE_OF_GROSS"
+  name           String @db.LongText // e.g. "Basic Salary", "House Rent Allowance"
+  type           String @db.LongText // "EARNING", "DEDUCTION", "REIMBURSEMENT"
+  calcType       String @db.LongText // "FIXED", "PERCENTAGE_OF_BASIC", "PERCENTAGE_OF_GROSS"
   defaultValue   Float        @default(0.0)
   isTaxable      Boolean      @default(true)
   isStatutory    Boolean      @default(false)
   isMandatory    Boolean      @default(false)
-  description    String?
+  description    String? @db.LongText
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -827,8 +829,8 @@ model SalaryStructure {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String       // e.g. "Executive Leadership Structure"
-  description    String?
+  name           String @db.LongText // e.g. "Executive Leadership Structure"
+  description    String? @db.LongText
   currency       String       @default("USD")
   isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now())
@@ -846,7 +848,7 @@ model SalaryStructureItem {
   salaryStructure   SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
   componentId       String
   component         SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Cascade)
-  calcType          String          // "FIXED", "PERCENTAGE_OF_BASIC", "PERCENTAGE_OF_GROSS"
+  calcType          String @db.LongText // "FIXED", "PERCENTAGE_OF_BASIC", "PERCENTAGE_OF_GROSS"
   value             Float           // percentage or fixed amount
   order             Int             @default(0)
 
@@ -866,12 +868,12 @@ model EmployeeSalaryStructure {
   salaryStructure   SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
   baseSalary        Float           // Monthly base salary
   paymentMethod     String          @default("BANK_TRANSFER")
-  bankName          String?
-  bankAccountMask   String?         // Masked e.g. "•••• •••• 4092"
-  taxIdNumber       String?         // PAN / SSN / Tax Registration ID
+  bankName          String? @db.LongText
+  bankAccountMask   String? @db.LongText // Masked e.g. "•••• •••• 4092"
+  taxIdNumber       String? @db.LongText // PAN / SSN / Tax Registration ID
   effectiveFrom     DateTime
   isActive          Boolean         @default(true)
-  customAdjustments String?         // JSON override if any
+  customAdjustments String? @db.LongText // JSON override if any
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -888,7 +890,7 @@ model PayrollPeriod {
   organizationId  String
   organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code            String         // e.g. "2026-09"
-  name            String         // e.g. "September 2026 Payroll Run"
+  name            String @db.LongText // e.g. "September 2026 Payroll Run"
   year            Int
   month           Int            // 1-12
   startDate       DateTime
@@ -899,9 +901,9 @@ model PayrollPeriod {
   totalDeductions Float          @default(0.0)
   totalNet        Float          @default(0.0)
   employeeCount   Int            @default(0)
-  approvedById    String?
+  approvedById    String? @db.LongText
   processedAt     DateTime?
-  remarks         String?
+  remarks         String? @db.LongText
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -935,14 +937,14 @@ model PayrollEntry {
   totalDeductions     Float
   netSalary           Float
   
-  earningsBreakdown   String        // JSON array [{ code, name, amount, type, calcType }]
-  deductionsBreakdown String        // JSON array [{ code, name, amount, type, calcType }]
+  earningsBreakdown   String @db.LongText // JSON array [{ code, name, amount, type, calcType }]
+  deductionsBreakdown String @db.LongText // JSON array [{ code, name, amount, type, calcType }]
   
   status              String        @default("DRAFT") // DRAFT, CALCULATED, REVIEWED, APPROVED, PAID
   paymentMethod       String        @default("BANK_TRANSFER")
-  paymentReference    String?
+  paymentReference    String? @db.LongText
   paymentDate         DateTime?
-  notes               String?
+  notes               String? @db.LongText
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
@@ -963,8 +965,8 @@ model Task {
   departmentId      String?
   department        Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   
-  title             String
-  description       String?
+  title             String @db.LongText
+  description       String? @db.LongText
   priority          String        @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
   status            String        @default("TODO")   // TODO, IN_PROGRESS, BLOCKED, COMPLETED, CANCELLED
   
@@ -976,11 +978,11 @@ model Task {
   dueDate           DateTime?
   completedAt       DateTime?
   
-  relatedEmployeeId String?
+  relatedEmployeeId String? @db.LongText
   relatedClientId   String?
   client            Client?       @relation(fields: [relatedClientId], references: [id], onDelete: SetNull)
-  relatedProjectId  String?
-  attachments       String?       // JSON array of { name, url, size }
+  relatedProjectId  String? @db.LongText
+  attachments       String? @db.LongText // JSON array of { name, url, size }
 
   // Procurement Task Relations
   relatedVendorId          String?
@@ -1041,7 +1043,7 @@ model TaskComment {
   task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
   authorId  String
   author    Employee  @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  content   String
+  content   String @db.LongText
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -1060,18 +1062,18 @@ model CalendarEvent {
   creatorId      String
   creator        Employee     @relation("CalendarEventCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   
-  title          String
-  description    String?
+  title          String @db.LongText
+  description    String? @db.LongText
   type           String       @default("MEETING") // MEETING, COMPANY_EVENT, CLIENT_MEETING, DEADLINE, OTHER
   startDate      DateTime
   endDate        DateTime
   isAllDay       Boolean      @default(false)
-  location       String?
-  meetUrl        String?
+  location       String? @db.LongText
+  meetUrl        String? @db.LongText
   departmentId   String?
   department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  attendees      String?      // JSON array of employeeIds
-  relatedTaskId  String?
+  attendees      String? @db.LongText // JSON array of employeeIds
+  relatedTaskId  String? @db.LongText
   
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -1095,13 +1097,13 @@ model Notification {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   
   type           String       // TASK_ASSIGNED, TASK_DUE, TASK_COMPLETED, LEAVE_REQUEST, LEAVE_APPROVED, LEAVE_REJECTED, MEETING_REMINDER, COMPLIANCE_DEADLINE, SYSTEM
-  title          String
-  message        String
+  title          String @db.LongText
+  message        String @db.LongText
   priority       String       @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
   isRead         Boolean      @default(false)
   readAt         DateTime?
-  actionUrl      String?
-  metadata       String?      // JSON payload
+  actionUrl      String? @db.LongText
+  metadata       String? @db.LongText // JSON payload
   createdAt      DateTime     @default(now())
 
   @@index([organizationId])
@@ -1122,22 +1124,22 @@ model Client {
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code            String        // e.g. "CLI-0001"
   name            String
-  industry        String?       // e.g. "Technology", "Financial Services", "Healthcare", "Logistics"
-  website         String?
-  phone           String?
-  email           String?
-  address         String?
-  city            String?
-  state           String?
+  industry        String? @db.LongText // e.g. "Technology", "Financial Services", "Healthcare", "Logistics"
+  website         String? @db.LongText
+  phone           String? @db.LongText
+  email           String? @db.LongText
+  address         String? @db.LongText
+  city            String? @db.LongText
+  state           String? @db.LongText
   country         String?       @default("United States")
-  postalCode      String?
-  taxId           String?       // Tax / VAT / EIN
+  postalCode      String? @db.LongText
+  taxId           String? @db.LongText // Tax / VAT / EIN
   status          String        @default("PROSPECT") // LEAD, PROSPECT, ACTIVE, INACTIVE, CHURNED
   tier            String        @default("MID_MARKET") // ENTERPRISE, MID_MARKET, SMB
   ownerId         String?
   owner           Employee?     @relation("ClientOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   annualRevenue   Float?
-  notes           String?
+  notes           String? @db.LongText
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -1175,14 +1177,14 @@ model Contact {
   id              String        @id @default(cuid())
   clientId        String
   client          Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  firstName       String
-  lastName        String
+  firstName       String @db.LongText
+  lastName        String @db.LongText
   email           String
-  phone           String?
-  designation     String?       // Job Title
-  department      String?
+  phone           String? @db.LongText
+  designation     String? @db.LongText // Job Title
+  department      String? @db.LongText
   isPrimary       Boolean       @default(false)
-  notes           String?
+  notes           String? @db.LongText
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -1202,24 +1204,24 @@ model Lead {
   id                     String        @id @default(cuid())
   organizationId         String
   organization           Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  firstName              String
-  lastName               String
+  firstName              String @db.LongText
+  lastName               String @db.LongText
   companyName            String
   email                  String
-  phone                  String?
-  jobTitle               String?
+  phone                  String? @db.LongText
+  jobTitle               String? @db.LongText
   source                 String        @default("WEBSITE") // WEBSITE, REFERRAL, COLD_OUTREACH, CONFERENCE, PARTNER
   status                 String        @default("NEW")     // NEW, CONTACTED, QUALIFIED, UNQUALIFIED, CONVERTED, LOST
   estimatedValue         Float?
   ownerId                String?
   owner                  Employee?     @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  notes                  String?
+  notes                  String? @db.LongText
   
   convertedClientId      String?
   convertedClient        Client?       @relation(fields: [convertedClientId], references: [id], onDelete: SetNull)
   convertedContactId     String?
   convertedContact       Contact?      @relation(fields: [convertedContactId], references: [id], onDelete: SetNull)
-  convertedOpportunityId String?
+  convertedOpportunityId String? @db.LongText
   convertedAt            DateTime?
   
   createdAt              DateTime      @default(now())
@@ -1244,7 +1246,7 @@ model Opportunity {
   id                 String        @id @default(cuid())
   organizationId     String
   organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name               String        // Deal title
+  name               String @db.LongText // Deal title
   clientId           String
   client             Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
   contactId          String?
@@ -1257,8 +1259,8 @@ model Opportunity {
   probability        Int           @default(20)          // 0 to 100
   expectedCloseDate  DateTime
   actualCloseDate    DateTime?
-  lossReason         String?
-  notes              String?
+  lossReason         String? @db.LongText
+  notes              String? @db.LongText
   
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
@@ -1295,12 +1297,12 @@ model CrmActivity {
   opportunity     Opportunity?  @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
   
   type            String        // CALL, MEETING, EMAIL, NOTE, TASK, PROPOSAL, STATUS_CHANGE
-  subject         String
-  description     String?
+  subject         String @db.LongText
+  description     String? @db.LongText
   performedById   String
   performedBy     Employee      @relation("ActivityPerformer", fields: [performedById], references: [id], onDelete: Cascade)
   performedAt     DateTime      @default(now())
-  metadata        String?       // JSON payload
+  metadata        String? @db.LongText // JSON payload
   createdAt       DateTime      @default(now())
 
   @@index([organizationId])
@@ -1355,9 +1357,9 @@ model Invoice {
   balance         Float         @default(0.0)
   
   status          String        @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, SENT, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED
-  rejectionReason String?
-  notes           String?
-  terms           String?
+  rejectionReason String? @db.LongText
+  notes           String? @db.LongText
+  terms           String? @db.LongText
   
   createdById     String
   createdBy       Employee      @relation("InvoiceCreator", fields: [createdById], references: [id], onDelete: Cascade)
@@ -1385,6 +1387,8 @@ model Invoice {
   @@index([invoiceDate])
   @@index([contractId])
   @@index([organizationId, invoiceDate, status])
+  @@index([organizationId, status])
+  @@index([organizationId, invoiceType, status])
   @@index([organizationId, balance])
 }
 
@@ -1396,7 +1400,7 @@ model InvoiceItem {
   id          String    @id @default(cuid())
   invoiceId   String
   invoice     Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  description String
+  description String @db.LongText
   productId   String?   // Reference to Product master
   product     Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
   serviceId   String?   // Reference to Service catalog
@@ -1435,8 +1439,8 @@ model Payment {
   currency         String        @default("USD")
   paymentDate      DateTime      @default(now())
   paymentMethod    String        @default("BANK_TRANSFER") // BANK_TRANSFER, CREDIT_CARD, CHECK, CASH, ACH, WIRE
-  transactionRef   String?       // External reference number (wire ref, check #)
-  notes            String?
+  transactionRef   String? @db.LongText // External reference number (wire ref, check #)
+  notes            String? @db.LongText
   status           String        @default("COMPLETED")     // PENDING, COMPLETED, FAILED, REVERSED
   
   recordedById     String
@@ -1444,7 +1448,7 @@ model Payment {
   reversedById     String?
   reversedBy       Employee?     @relation("PaymentReverser", fields: [reversedById], references: [id], onDelete: SetNull)
   reversedAt       DateTime?
-  reversalReason   String?
+  reversalReason   String? @db.LongText
   
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -1477,17 +1481,17 @@ model Expense {
   amount           Float
   currency         String        @default("USD")
   date             DateTime      @default(now())
-  description      String
-  receiptUrl       String?       // File attachment or uploaded receipt link
+  description      String @db.LongText
+  receiptUrl       String? @db.LongText // File attachment or uploaded receipt link
   
   status           String        @default("SUBMITTED") // DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, PAID
   approverId       String?
   approver         Employee?     @relation("ExpenseApprover", fields: [approverId], references: [id], onDelete: SetNull)
   approvedAt       DateTime?
-  rejectionReason  String?
+  rejectionReason  String? @db.LongText
   paidAt           DateTime?
-  paymentMethod    String?       // BANK_TRANSFER, REIMBURSEMENT, CORPORATE_CARD
-  paymentReference String?
+  paymentMethod    String? @db.LongText // BANK_TRANSFER, REIMBURSEMENT, CORPORATE_CARD
+  paymentReference String? @db.LongText
   operationId      String?
   operation        Operation?    @relation(fields: [operationId], references: [id], onDelete: SetNull)
   contractId       String?
@@ -1511,6 +1515,7 @@ model Expense {
   @@index([contractId])
   @@index([caseId])
   @@index([organizationId, date, status])
+  @@index([organizationId, status])
 }
 
 // ==========================================
@@ -1531,8 +1536,8 @@ model FinancialTransaction {
   amount            Float
   currency          String        @default("USD")
   date              DateTime      @default(now())
-  description       String
-  reference         String?
+  description       String @db.LongText
+  reference         String? @db.LongText
   
   departmentId      String?
   department        Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -1568,9 +1573,9 @@ model ProductCategory {
   id             String            @id @default(cuid())
   organizationId String
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
+  name           String @db.LongText
   code           String
-  description    String?
+  description    String? @db.LongText
   type           String            @default("BOTH") // PRODUCT, SERVICE, BOTH
   parentId       String?
   parent         ProductCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
@@ -1596,8 +1601,8 @@ model Product {
   organizationId    String
   organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   sku               String            // Database-enforced unique SKU
-  name              String
-  description       String?
+  name              String @db.LongText
+  description       String? @db.LongText
   categoryId        String?
   category          ProductCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   productType       String            @default("PHYSICAL") // PHYSICAL, CONSUMABLE, ASSET, OTHER
@@ -1609,13 +1614,13 @@ model Product {
   minStockLevel     Float             @default(0.0)
   maxStockLevel     Float             @default(0.0)
   reorderLevel      Float             @default(10.0)
-  imageUrl          String?
+  imageUrl          String? @db.LongText
   isActive          Boolean           @default(true)
   createdById       String
   createdBy         Employee          @relation("ProductCreator", fields: [createdById], references: [id], onDelete: Cascade)
   
   // Future Vendor & PO Architecture Slots
-  preferredVendorId String?
+  preferredVendorId String? @db.LongText
   leadTimeDays      Int?              @default(7)
   reorderQuantity   Float?            @default(50.0)
 
@@ -1648,8 +1653,8 @@ model Service {
   organizationId String
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   serviceCode    String           // e.g. "SRV-0001"
-  name           String
-  description    String?
+  name           String @db.LongText
+  description    String? @db.LongText
   categoryId     String?
   category       ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   sellingPrice   Float            @default(0.0)
@@ -1681,11 +1686,11 @@ model Warehouse {
   organizationId       String
   organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code                 String                // e.g. "WH-001"
-  name                 String
-  address              String?
-  city                 String?
-  state                String?
-  country              String?
+  name                 String @db.LongText
+  address              String? @db.LongText
+  city                 String? @db.LongText
+  state                String? @db.LongText
+  country              String? @db.LongText
   managerId            String?
   manager              Employee?             @relation("WarehouseManager", fields: [managerId], references: [id], onDelete: SetNull)
   status               String                @default("ACTIVE") // ACTIVE, INACTIVE, MAINTENANCE
@@ -1719,9 +1724,9 @@ model InventoryItem {
   warehouse        Warehouse    @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
   quantity         Float        @default(0.0) // Physical on-hand stock
   reservedQuantity Float        @default(0.0) // Reserved for confirmed orders
-  aisle            String?
-  shelf            String?
-  bin              String?
+  aisle            String? @db.LongText
+  shelf            String? @db.LongText
+  bin              String? @db.LongText
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
@@ -1749,13 +1754,13 @@ model StockMovement {
   destinationWarehouseId String?
   destinationWarehouse   Warehouse?   @relation("DestinationWarehouseMovements", fields: [destinationWarehouseId], references: [id], onDelete: SetNull)
   referenceType          String       @default("MANUAL") // MANUAL, PURCHASE_ORDER, INVOICE, TRANSFER, ADJUSTMENT
-  referenceId            String?
-  reason                 String
+  referenceId            String? @db.LongText
+  reason                 String @db.LongText
   previousBalance        Float
   newBalance             Float
   performedById          String
   performedBy            Employee     @relation("StockMovementPerformer", fields: [performedById], references: [id], onDelete: Cascade)
-  notes                  String?
+  notes                  String? @db.LongText
   createdAt              DateTime     @default(now())
 
   @@unique([organizationId, movementNumber])
@@ -1779,14 +1784,14 @@ model InventoryAdjustment {
   warehouseId      String
   warehouse        Warehouse                 @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
   status           String                    @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, REJECTED
-  reason           String                    // DAMAGED_GOODS, LOST_GOODS, PHYSICAL_COUNT_DISCREPANCY, EXPIRATION, CORRECTION, OTHER
-  notes            String?
+  reason           String @db.LongText // DAMAGED_GOODS, LOST_GOODS, PHYSICAL_COUNT_DISCREPANCY, EXPIRATION, CORRECTION, OTHER
+  notes            String? @db.LongText
   requestedById    String
   requestedBy      Employee                  @relation("AdjustmentRequester", fields: [requestedById], references: [id], onDelete: Cascade)
   approvedById     String?
   approvedBy       Employee?                 @relation("AdjustmentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt       DateTime?
-  rejectionReason  String?
+  rejectionReason  String? @db.LongText
   items            InventoryAdjustmentItem[]
   createdAt        DateTime                  @default(now())
   updatedAt        DateTime                  @updatedAt
@@ -1821,28 +1826,28 @@ model Vendor {
   organizationId         String
   organization           Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   vendorCode             String          // e.g. "VEN-0001"
-  legalName              String
+  legalName              String @db.LongText
   displayName            String
   vendorType             String          @default("SUPPLIER") // SUPPLIER, DISTRIBUTOR, MANUFACTURER, SERVICE_PROVIDER, WHOLESALER, CONTRACTOR
-  email                  String
-  phone                  String?
-  website                String?
-  address                String?
-  city                   String?
-  state                  String?
+  email                  String @db.LongText
+  phone                  String? @db.LongText
+  website                String? @db.LongText
+  address                String? @db.LongText
+  city                   String? @db.LongText
+  state                  String? @db.LongText
   country                String?         @default("United States")
-  taxId                  String?         // Tax / GST / VAT / EIN
+  taxId                  String? @db.LongText // Tax / GST / VAT / EIN
   paymentTerms           String          @default("NET_30")   // NET_15, NET_30, NET_60, DUE_ON_RECEIPT, ADVANCE
   currency               String          @default("USD")
-  bankName               String?
-  bankAccountNumberMasked String?
-  bankRoutingCode        String?         // Swift / Routing / IFSC
-  bankBranch             String?
-  primaryContactName     String?
-  primaryContactEmail    String?
-  primaryContactPhone    String?
+  bankName               String? @db.LongText
+  bankAccountNumberMasked String? @db.LongText
+  bankRoutingCode        String? @db.LongText // Swift / Routing / IFSC
+  bankBranch             String? @db.LongText
+  primaryContactName     String? @db.LongText
+  primaryContactEmail    String? @db.LongText
+  primaryContactPhone    String? @db.LongText
   status                 String          @default("ACTIVE")   // ACTIVE, INACTIVE, BLOCKED, PENDING_REVIEW
-  notes                  String?
+  notes                  String? @db.LongText
   createdById            String
   createdBy              Employee        @relation("VendorCreator", fields: [createdById], references: [id], onDelete: Cascade)
   createdAt              DateTime        @default(now())
@@ -1876,10 +1881,10 @@ model VendorContact {
   id          String    @id @default(cuid())
   vendorId    String
   vendor      Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  name        String
-  designation String?
+  name        String @db.LongText
+  designation String? @db.LongText
   email       String
-  phone       String?
+  phone       String? @db.LongText
   isPrimary   Boolean   @default(false)
   status      String    @default("ACTIVE") // ACTIVE, INACTIVE
   createdAt   DateTime  @default(now())
@@ -1899,7 +1904,7 @@ model VendorProduct {
   vendor           Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   productId        String
   product          Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  vendorSku        String?
+  vendorSku        String? @db.LongText
   purchasePrice    Float     @default(0.0)
   currency         String    @default("USD")
   leadTimeDays     Int       @default(7)
@@ -1929,7 +1934,7 @@ model PurchaseRequest {
   department               Department            @relation(fields: [departmentId], references: [id], onDelete: Cascade)
   requestDate              DateTime              @default(now())
   requiredDate             DateTime
-  reason                   String
+  reason                   String @db.LongText
   priority                 String                @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
   estimatedCost            Float                 @default(0.0)
   status                   String                @default("DRAFT")  // DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, CANCELLED, CONVERTED_TO_PO
@@ -1939,9 +1944,9 @@ model PurchaseRequest {
   approvedById             String?
   approvedBy               Employee?             @relation("PurchaseRequestApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt               DateTime?
-  rejectionReason          String?
-  convertedPurchaseOrderId String?
-  notes                    String?
+  rejectionReason          String? @db.LongText
+  convertedPurchaseOrderId String? @db.LongText
+  notes                    String? @db.LongText
   createdAt                DateTime              @default(now())
   updatedAt                DateTime              @updatedAt
 
@@ -1962,7 +1967,7 @@ model PurchaseRequestItem {
   purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
   productId         String
   product           Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  description       String
+  description       String @db.LongText
   quantity          Float           @default(1.0)
   estimatedUnitCost Float           @default(0.0)
   estimatedTotal    Float           @default(0.0)
@@ -1990,8 +1995,8 @@ model PurchaseOrder {
   expectedDeliveryDate DateTime
   currency             String              @default("USD")
   paymentTerms         String              @default("NET_30")
-  shippingAddress      String?
-  billingAddress       String?
+  shippingAddress      String? @db.LongText
+  billingAddress       String? @db.LongText
   subtotal             Float               @default(0.0)
   discountRate         Float               @default(0.0)
   discountAmount       Float               @default(0.0)
@@ -2007,9 +2012,9 @@ model PurchaseOrder {
   sentAt               DateTime?
   closedAt             DateTime?
   cancelledAt          DateTime?
-  cancellationReason   String?
-  notes                String?
-  terms                String?
+  cancellationReason   String? @db.LongText
+  notes                String? @db.LongText
+  terms                String? @db.LongText
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -2034,7 +2039,7 @@ model PurchaseOrderItem {
   purchaseOrder    PurchaseOrder       @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   productId        String
   product          Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
-  description      String
+  description      String @db.LongText
   quantity         Float               @default(1.0)
   unitCost         Float               @default(0.0)
   discount         Float               @default(0.0)
@@ -2072,8 +2077,8 @@ model GoodsReceipt {
   finalizedAt     DateTime?
   finalizedById   String?
   finalizedBy     Employee?          @relation("GoodsReceiptFinalizer", fields: [finalizedById], references: [id], onDelete: SetNull)
-  notes           String?
-  attachments     String?            // JSON array of URLs
+  notes           String? @db.LongText
+  attachments     String? @db.LongText // JSON array of URLs
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -2101,7 +2106,7 @@ model GoodsReceiptItem {
   receivedQuantity    Float
   rejectedQuantity    Float             @default(0.0)
   acceptedQuantity    Float             @default(0.0)
-  rejectionReason     String?
+  rejectionReason     String? @db.LongText
   unitCost            Float             @default(0.0)
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
@@ -2120,8 +2125,8 @@ model Operation {
   organizationId         String
   organization           Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   operationCode          String             // e.g. "OP-2026-0001"
-  name                   String
-  description            String?
+  name                   String @db.LongText
+  description            String? @db.LongText
   operationType          String             @default("CLIENT_DELIVERY") // CLIENT_DELIVERY, INTERNAL_INITIATIVE, INFRASTRUCTURE, MAINTENANCE, ON_SITE_SERVICE, PROCUREMENT_LOGISTICS
   
   departmentId           String
@@ -2134,7 +2139,7 @@ model Operation {
   client                 Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   opportunityId          String?
   opportunity            Opportunity?       @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
-  projectName            String?            // Associated project reference
+  projectName            String? @db.LongText // Associated project reference
   purchaseOrderId        String?
   purchaseOrder          PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
   
@@ -2143,8 +2148,8 @@ model Operation {
   status                 String             @default("PLANNING") // PLANNING, SCHEDULED, IN_PROGRESS, QUALITY_REVIEW, ON_HOLD, COMPLETED, CANCELLED
   progress               Int                @default(0) // 0 to 100
   riskLevel              String             @default("LOW") // LOW, MEDIUM, HIGH, CRITICAL
-  riskDescription        String?
-  mitigationPlan         String?
+  riskDescription        String? @db.LongText
+  mitigationPlan         String? @db.LongText
   
   // Schedule
   startDate              DateTime
@@ -2159,8 +2164,8 @@ model Operation {
   actualCost             Float              @default(0.0)
   
   // Notes & Attachments
-  internalNotes          String?
-  attachments            String?            // JSON array of { name, url, size }
+  internalNotes          String? @db.LongText
+  attachments            String? @db.LongText // JSON array of { name, url, size }
   
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @updatedAt
@@ -2203,7 +2208,7 @@ model OperationEmployee {
   role           String       @default("MEMBER") // LEAD, SPECIALIST, ENGINEER, COORDINATOR, MEMBER
   assignedHours  Float        @default(0.0)
   actualHours    Float        @default(0.0)
-  notes          String?
+  notes          String? @db.LongText
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -2229,7 +2234,7 @@ model OperationInventory {
   usedQuantity      Float      @default(0.0)
   unitCost          Float      @default(0.0)
   status            String     @default("PLANNED") // PLANNED, ALLOCATED, CONSUMED, RETURNED
-  notes             String?
+  notes             String? @db.LongText
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
@@ -2254,7 +2259,7 @@ model OperationVendor {
   estimatedCost   Float          @default(0.0)
   actualCost      Float          @default(0.0)
   status          String         @default("PLANNED")  // PLANNED, ENGAGED, COMPLETED, CANCELLED
-  notes           String?
+  notes           String? @db.LongText
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -2272,8 +2277,8 @@ model OperationIssue {
   organizationId  String
   organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   issueCode       String                  // e.g. "ISS-2026-0001"
-  title           String
-  description     String
+  title           String @db.LongText
+  description     String @db.LongText
   operationId     String
   operation       Operation               @relation(fields: [operationId], references: [id], onDelete: Cascade)
   clientId        String?
@@ -2287,8 +2292,8 @@ model OperationIssue {
   severity        String                  @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
   status          String                  @default("OPEN")   // OPEN, INVESTIGATING, IN_PROGRESS, RESOLVED, CLOSED
   dueDate         DateTime?
-  resolutionNotes String?
-  attachments     String?                 // JSON array of URLs
+  resolutionNotes String? @db.LongText
+  attachments     String? @db.LongText // JSON array of URLs
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
 
@@ -2313,7 +2318,7 @@ model OperationIssueComment {
   issue     OperationIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   authorId  String
   author    Employee       @relation("IssueCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  content   String
+  content   String @db.LongText
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
@@ -2329,8 +2334,8 @@ model OperationMilestone {
   id          String    @id @default(cuid())
   operationId String
   operation   Operation @relation(fields: [operationId], references: [id], onDelete: Cascade)
-  title       String
-  description String?
+  title       String @db.LongText
+  description String? @db.LongText
   dueDate     DateTime
   completedAt DateTime?
   status      String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, DELAYED
@@ -2351,10 +2356,10 @@ model OperationDocument {
   id           String    @id @default(cuid())
   operationId  String
   operation    Operation @relation(fields: [operationId], references: [id], onDelete: Cascade)
-  name         String
-  fileUrl      String
+  name         String @db.LongText
+  fileUrl      String @db.LongText
   fileSize     Int?
-  fileType     String?
+  fileType     String? @db.LongText
   category     String?   @default("DELIVERABLE") // SPECIFICATION, REPORT, CONTRACT, DELIVERABLE, OTHER
   uploadedById String
   uploadedBy   Employee  @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
@@ -2373,10 +2378,10 @@ model OperationActivity {
   operationId   String
   operation     Operation @relation(fields: [operationId], references: [id], onDelete: Cascade)
   type          String    // CREATED, STATUS_CHANGED, OWNER_ASSIGNED, TASK_CREATED, TASK_COMPLETED, INVENTORY_ALLOCATED, VENDOR_ASSIGNED, PO_LINKED, ISSUE_REPORTED, ISSUE_RESOLVED, APPROVAL_REQUESTED, APPROVAL_DECIDED, COMPLETED, NOTE_ADDED
-  description   String
+  description   String @db.LongText
   performedById String?
   performedBy   Employee? @relation("OperationActivityPerformer", fields: [performedById], references: [id], onDelete: SetNull)
-  metadata      String?   // JSON string
+  metadata      String? @db.LongText // JSON string
   createdAt     DateTime  @default(now())
 
   @@index([operationId])
@@ -2399,16 +2404,16 @@ model ApprovalRequest {
   operation      Operation?   @relation(fields: [operationId], references: [id], onDelete: Cascade)
   contractId     String?
   contract       LegalContract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  title          String
-  description    String?
+  title          String @db.LongText
+  description    String? @db.LongText
   requestedById  String
   requestedBy    Employee     @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: Cascade)
   approverId     String?
   approver       Employee?    @relation("ApprovalApprover", fields: [approverId], references: [id], onDelete: SetNull)
   status         String       @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
   decisionDate   DateTime?
-  comment        String?
-  metadata       String?      // JSON payload
+  comment        String? @db.LongText
+  metadata       String? @db.LongText // JSON payload
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -2430,8 +2435,8 @@ model LegalContract {
   organizationId      String
   organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contractNumber      String             // e.g. "CTR-2026-0001"
-  title               String
-  description         String?
+  title               String @db.LongText
+  description         String? @db.LongText
   contractType        String             @default("CUSTOMER_MSA") // CUSTOMER_MSA, VENDOR_AGREEMENT, EMPLOYMENT_CONTRACT, NDA, SLA, PARTNERSHIP, LEASE, LICENSING, OTHER
   
   departmentId        String?
@@ -2449,7 +2454,7 @@ model LegalContract {
   vendor              Vendor?            @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   employeeId          String?
   employee            Employee?          @relation("LegalContractEmployeeParty", fields: [employeeId], references: [id], onDelete: SetNull)
-  externalPartyName   String?
+  externalPartyName   String? @db.LongText
   
   // Terms & Lifecycle Dates
   effectiveDate       DateTime
@@ -2459,16 +2464,16 @@ model LegalContract {
   noticePeriodDays    Int                @default(30)
   contractValue       Float              @default(0.0)
   currency            String             @default("USD")
-  paymentTerms        String?
+  paymentTerms        String? @db.LongText
   
   // Workflow State Machine
   status              String             @default("DRAFT") // DRAFT, UNDER_REVIEW, PENDING_APPROVAL, APPROVED, ACTIVE, EXPIRING_SOON, EXPIRED, TERMINATED, ARCHIVED
   
   // Risk & Mitigation
   riskLevel           String             @default("LOW") // LOW, MEDIUM, HIGH, CRITICAL
-  riskDescription     String?
-  keyRisks            String?
-  mitigationPlan      String?
+  riskDescription     String? @db.LongText
+  keyRisks            String? @db.LongText
+  mitigationPlan      String? @db.LongText
   
   // Cross-Module Links
   purchaseOrderId     String?
@@ -2478,7 +2483,7 @@ model LegalContract {
   opportunityId       String?
   opportunity         Opportunity?       @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
   
-  internalNotes       String?
+  internalNotes       String? @db.LongText
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
@@ -2517,12 +2522,12 @@ model LegalContractParty {
   id              String         @id @default(cuid())
   contractId      String
   contract        LegalContract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  partyName       String
+  partyName       String @db.LongText
   partyRole       String         @default("PARTY_B") // PARTY_A, PARTY_B, GUARANTOR, WITNESS, COUNSEL
-  signatoryName   String?
-  signatoryEmail  String?
+  signatoryName   String? @db.LongText
+  signatoryEmail  String? @db.LongText
   signedAt        DateTime?
-  notes           String?
+  notes           String? @db.LongText
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -2544,7 +2549,7 @@ model LegalRenewal {
   renewalType        String         @default("MANUAL") // AUTOMATIC, MANUAL
   renewalValue       Float?
   status             String         @default("PENDING") // PENDING, COMPLETED, CANCELLED
-  notes              String?
+  notes              String? @db.LongText
   initiatedById      String
   initiatedBy        Employee       @relation("RenewalInitiator", fields: [initiatedById], references: [id], onDelete: Cascade)
   completedAt        DateTime?
@@ -2565,9 +2570,9 @@ model LegalCase {
   organizationId            String
   organization              Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   caseNumber                String             // e.g. "CASE-2026-0001"
-  title                     String
+  title                     String @db.LongText
   caseType                  String             @default("DISPUTE") // LITIGATION, DISPUTE, CLAIM, INVESTIGATION, REGULATORY, EMPLOYMENT, INTELLECTUAL_PROPERTY, CONTRACT_DISPUTE, OTHER
-  description               String?
+  description               String? @db.LongText
   status                    String             @default("OPEN") // OPEN, INVESTIGATING, IN_PROGRESS, AWAITING_ACTION, RESOLVED, CLOSED
   priority                  String             @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
   riskLevel                 String             @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
@@ -2577,10 +2582,10 @@ model LegalCase {
   externalCounselId         String?
   externalCounsel           LegalContact?      @relation(fields: [externalCounselId], references: [id], onDelete: SetNull)
   
-  opposingParty             String?
-  opposingCounsel           String?
-  courtJurisdiction         String?
-  judgeOrArbitrator         String?
+  opposingParty             String? @db.LongText
+  opposingCounsel           String? @db.LongText
+  courtJurisdiction         String? @db.LongText
+  judgeOrArbitrator         String? @db.LongText
   
   clientId                  String?
   client                    Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
@@ -2596,8 +2601,8 @@ model LegalCase {
   actualResolutionDate      DateTime?
   estimatedFinancialExposure Float             @default(0.0)
   actualFinancialExposure    Float             @default(0.0)
-  resolutionNotes           String?
-  notes                     String?
+  resolutionNotes           String? @db.LongText
+  notes                     String? @db.LongText
   
   createdAt                 DateTime           @default(now())
   updatedAt                 DateTime           @updatedAt
@@ -2631,12 +2636,12 @@ model LegalCaseEvent {
   caseId          String
   case            LegalCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
   eventType       String         // HEARING, FILING, MEETING, DECISION, COMMUNICATION, INTERNAL_ACTION
-  title           String
-  description     String?
+  title           String @db.LongText
+  description     String? @db.LongText
   eventDate       DateTime
-  location        String?
-  performedById   String?
-  outcome         String?
+  location        String? @db.LongText
+  performedById   String? @db.LongText
+  outcome         String? @db.LongText
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -2654,9 +2659,9 @@ model LegalCompliance {
   organizationId    String
   organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code              String               // e.g. "CMP-2026-0001"
-  title             String
-  regulation        String               // e.g. "GDPR", "SOC2", "HIPAA", "ISO27001", "OSHA"
-  jurisdiction      String               // e.g. "Federal", "Global", "California", "EU"
+  title             String @db.LongText
+  regulation        String @db.LongText // e.g. "GDPR", "SOC2", "HIPAA", "ISO27001", "OSHA"
+  jurisdiction      String @db.LongText // e.g. "Federal", "Global", "California", "EU"
   departmentId      String?
   department        Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   ownerId           String
@@ -2667,8 +2672,8 @@ model LegalCompliance {
   nextDueDate       DateTime
   status            String               @default("COMPLIANT") // COMPLIANT, DUE_SOON, OVERDUE, AT_RISK, NOT_APPLICABLE
   riskLevel         String               @default("LOW") // LOW, MEDIUM, HIGH, CRITICAL
-  description       String?
-  notes             String?
+  description       String? @db.LongText
+  notes             String? @db.LongText
   
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
@@ -2696,10 +2701,10 @@ model ComplianceEvidence {
   id              String           @id @default(cuid())
   complianceId    String
   compliance      LegalCompliance  @relation(fields: [complianceId], references: [id], onDelete: Cascade)
-  title           String
-  description     String?
-  evidenceType    String?          // CERTIFICATE, AUDIT_REPORT, POLICY_ATTESTATION, LOG_EXPORT, OTHER
-  fileUrl         String?
+  title           String @db.LongText
+  description     String? @db.LongText
+  evidenceType    String? @db.LongText // CERTIFICATE, AUDIT_REPORT, POLICY_ATTESTATION, LOG_EXPORT, OTHER
+  fileUrl         String? @db.LongText
   submittedById   String
   submittedBy     Employee         @relation("ComplianceEvidenceSubmitter", fields: [submittedById], references: [id], onDelete: Cascade)
   verifiedById    String?
@@ -2722,14 +2727,14 @@ model LegalContact {
   id             String         @id @default(cuid())
   organizationId String
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  firmName       String?
-  role           String?        // e.g. "Senior Partner", "General Counsel", "Compliance Inspector"
+  name           String @db.LongText
+  firmName       String? @db.LongText
+  role           String? @db.LongText // e.g. "Senior Partner", "General Counsel", "Compliance Inspector"
   email          String
-  phone          String?
+  phone          String? @db.LongText
   contactType    String         @default("EXTERNAL_COUNSEL") // EXTERNAL_COUNSEL, LAW_FIRM, REGULATOR, GOVERNMENT, ARBITRATOR, NOTARY, OTHER
-  address        String?
-  notes          String?
+  address        String? @db.LongText
+  notes          String? @db.LongText
   clientId       String?
   client         Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
   vendorId       String?
@@ -2753,8 +2758,8 @@ model LegalDeadline {
   id             String           @id @default(cuid())
   organizationId String
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  title          String
-  deadlineType   String           // CONTRACT_EXPIRY, RENEWAL_NOTICE, COMPLIANCE_DEADLINE, FILING_DEADLINE, CASE_HEARING, RESPONSE_DEADLINE, INTERNAL_REVIEW, APPROVAL_DEADLINE
+  title          String @db.LongText
+  deadlineType   String @db.LongText // CONTRACT_EXPIRY, RENEWAL_NOTICE, COMPLIANCE_DEADLINE, FILING_DEADLINE, CASE_HEARING, RESPONSE_DEADLINE, INTERNAL_REVIEW, APPROVAL_DEADLINE
   dueDate        DateTime
   priority       String           @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
   status         String           @default("UPCOMING") // UPCOMING, DUE_TODAY, OVERDUE, COMPLETED
@@ -2769,7 +2774,7 @@ model LegalDeadline {
   
   ownerId        String
   owner          Employee         @relation("LegalDeadlineOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  notes          String?
+  notes          String? @db.LongText
   
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -2792,7 +2797,7 @@ model LegalDocument {
   id             String                 @id @default(cuid())
   organizationId String
   organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  title          String
+  title          String @db.LongText
   documentType   String                 @default("CONTRACT") // CONTRACT, AGREEMENT, AMENDMENT, COURT_FILING, COMPLIANCE_EVIDENCE, CORRESPONDENCE, POLICY, CERTIFICATE, OTHER
   
   contractId     String?
@@ -2803,10 +2808,10 @@ model LegalDocument {
   compliance     LegalCompliance?       @relation(fields: [complianceId], references: [id], onDelete: Cascade)
   
   currentVersion Int                    @default(1)
-  latestFileUrl  String
-  latestFileName String
+  latestFileUrl  String @db.LongText
+  latestFileName String @db.LongText
   latestFileSize Int?
-  latestFileType String?
+  latestFileType String? @db.LongText
   
   uploadedById   String
   uploadedBy     Employee               @relation("LegalDocumentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
@@ -2828,11 +2833,11 @@ model LegalDocumentVersion {
   documentId        String
   document          LegalDocument  @relation(fields: [documentId], references: [id], onDelete: Cascade)
   version           Int
-  fileUrl           String
-  fileName          String
+  fileUrl           String @db.LongText
+  fileName          String @db.LongText
   fileSize          Int?
-  fileType          String?
-  changeDescription String?
+  fileType          String? @db.LongText
+  changeDescription String? @db.LongText
   uploadedById      String
   uploadedBy        Employee       @relation("LegalDocumentVersionUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
   createdAt         DateTime       @default(now())
@@ -2851,8 +2856,8 @@ model LegalRisk {
   organizationId String
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   riskCode       String           // e.g. "RSK-2026-0001"
-  title          String
-  description    String?
+  title          String @db.LongText
+  description    String? @db.LongText
   
   contractId     String?
   contract       LegalContract?   @relation(fields: [contractId], references: [id], onDelete: Cascade)
@@ -2868,7 +2873,7 @@ model LegalRisk {
   
   ownerId        String
   owner          Employee         @relation("LegalRiskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  mitigationPlan String?
+  mitigationPlan String? @db.LongText
   status         String           @default("IDENTIFIED") // IDENTIFIED, ASSESSED, MITIGATING, ACCEPTED, RESOLVED, CLOSED
   
   createdAt      DateTime         @default(now())
@@ -2901,10 +2906,10 @@ model LegalActivity {
   compliance     LegalCompliance? @relation(fields: [complianceId], references: [id], onDelete: Cascade)
   
   type           String           // CREATED, UPDATED, STATUS_CHANGED, SUBMITTED, REVIEWED, APPROVED, REJECTED, RENEWED, AMENDED, TERMINATED, DOCUMENT_UPLOADED, VERSION_CREATED, EVENT_LOGGED, EVIDENCE_SUBMITTED, RISK_UPDATED
-  description    String
+  description    String @db.LongText
   performedById  String?
   performedBy    Employee?        @relation("LegalActivityPerformer", fields: [performedById], references: [id], onDelete: SetNull)
-  metadata       String?          // JSON payload
+  metadata       String? @db.LongText // JSON payload
   createdAt      DateTime         @default(now())
 
   @@index([organizationId])
@@ -2925,8 +2930,8 @@ model EmployeeRequest {
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   requestNumber   String        // e.g. "REQ-2026-0001"
   category        String        // LEAVE, ATTENDANCE_CORRECTION, ON_DUTY, EXPENSE, HR_DOCUMENT, IT_SUPPORT, OTHER
-  title           String
-  description     String
+  title           String @db.LongText
+  description     String @db.LongText
   status          String        @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
   
   employeeId      String
@@ -2936,9 +2941,9 @@ model EmployeeRequest {
   approverId      String?
   approver        Employee?     @relation("EmployeeRequestsApproved", fields: [approverId], references: [id], onDelete: SetNull)
   approvedAt      DateTime?
-  rejectionReason String?
-  metadata        String?       // JSON payload
-  attachmentUrl   String?
+  rejectionReason String? @db.LongText
+  metadata        String? @db.LongText // JSON payload
+  attachmentUrl   String? @db.LongText
   
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -2964,16 +2969,16 @@ model OnDutyAssignment {
   employee         Employee      @relation("OnDutyEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
   clientId         String?
   client           Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  clientName       String?
-  location         String
+  clientName       String? @db.LongText
+  location         String @db.LongText
   date             DateTime
-  purpose          String
+  purpose          String @db.LongText
   status           String        @default("ASSIGNED") // ASSIGNED, IN_PROGRESS, COMPLETED, CANCELLED
   
-  reportNotes      String?
+  reportNotes      String? @db.LongText
   startedAt        DateTime?
   completedAt      DateTime?
-  attachmentUrl    String?
+  attachmentUrl    String? @db.LongText
   
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -2994,8 +2999,8 @@ model DashboardPreference {
   userId         String   @unique
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   layoutMode     String   @default("COMFORTABLE") // COMFORTABLE, COMPACT
-  enabledWidgets String?  // JSON array of widget keys
-  widgetOrder    String?  // JSON array of ordered widget keys
+  enabledWidgets String? @db.LongText // JSON array of widget keys
+  widgetOrder    String? @db.LongText // JSON array of ordered widget keys
   updatedAt      DateTime @updatedAt
 
   @@index([userId])
@@ -3010,17 +3015,17 @@ model Workflow {
   organizationId   String
   organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code             String              // e.g. "WF-0001"
-  name             String
-  description      String?
+  name             String @db.LongText
+  description      String? @db.LongText
   module           String              // CRM, FINANCE, HR, PROJECTS, INVENTORY, VENDORS, CONTRACTS, COMPLIANCE, TASKS
   triggerType      String              // RECORD_CREATED, RECORD_UPDATED, STATUS_CHANGED, DUE_DATE_APPROACHING, DUE_DATE_PASSED, AMOUNT_EXCEEDS_THRESHOLD, INVENTORY_BELOW_THRESHOLD, APPROVAL_CREATED, APPROVAL_PENDING, PAYMENT_RECEIVED, TASK_OVERDUE
-  triggerConfig    String?             // JSON configuration string
+  triggerConfig    String? @db.LongText // JSON configuration string
   conditions       String              @default("[]") // JSON array of { field, operator, value, logicalOperator }
   actions          String              @default("[]") // JSON array of { type, target, payload, priority }
   priority         String              @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
   status           String              @default("ACTIVE") // DRAFT, ACTIVE, PAUSED, DISABLED
   isTemplate       Boolean             @default(false)
-  templateCategory String?
+  templateCategory String? @db.LongText
   executionCount   Int                 @default(0)
   lastExecutedAt   DateTime?
   
@@ -3046,14 +3051,14 @@ model WorkflowExecution {
   organizationId  String
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   
-  triggerEvent    String       // Event name that triggered this run
-  entityType      String       // Entity type (e.g. "Invoice", "Lead", "Contract")
+  triggerEvent    String @db.LongText // Event name that triggered this run
+  entityType      String @db.LongText // Entity type (e.g. "Invoice", "Lead", "Contract")
   entityId        String?      // Entity record ID
   status          String       // SUCCESS, FAILED, SKIPPED, PARTIAL
   actionsExecuted String       @default("[]") // JSON array of actions performed and outputs
-  error           String?
+  error           String? @db.LongText
   durationMs      Int          @default(0)
-  metadata        String?      // JSON payload of trigger input
+  metadata        String? @db.LongText // JSON payload of trigger input
   executedAt      DateTime     @default(now())
 
   @@index([organizationId])
@@ -3072,12 +3077,12 @@ model Conversation {
   organizationId  String
   organization    Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   type            String                    @default("DIRECT") // DIRECT, GROUP, CHANNEL, RECORD
-  title           String?                   // For groups, channels, or custom topics
-  description     String?
+  title           String? @db.LongText // For groups, channels, or custom topics
+  description     String? @db.LongText
   recordType      String?                   // CLIENT, LEAD, OPERATION, TASK, INVOICE, CONTRACT, VENDOR, PURCHASE_ORDER, EMPLOYEE
   recordId        String?                   // Associated CRM record ID
   departmentId    String?                   // For department channels (e.g. #engineering)
-  channelCode     String?                   // e.g. "general", "engineering", "finance"
+  channelCode     String? @db.LongText // e.g. "general", "engineering", "finance"
   isPrivate       Boolean                   @default(false)
   isArchived      Boolean                   @default(false)
   
@@ -3120,7 +3125,7 @@ model Message {
   senderId        String
   sender          Employee     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
   
-  content         String
+  content         String @db.LongText
   parentId        String?
   parent          Message?     @relation("ThreadReplies", fields: [parentId], references: [id], onDelete: SetNull)
   replies         Message[]    @relation("ThreadReplies")
@@ -3131,9 +3136,9 @@ model Message {
   editedAt        DateTime?
   isDeleted       Boolean      @default(false)
   
-  attachments     String?      // JSON array of { name, url, size, type }
-  mentions        String?      // JSON array of employee IDs or names
-  reactions       String?      // JSON array of { emoji, employeeId, employeeName }
+  attachments     String? @db.LongText // JSON array of { name, url, size, type }
+  mentions        String? @db.LongText // JSON array of employee IDs or names
+  reactions       String? @db.LongText // JSON array of { emoji, employeeId, employeeName }
   
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -3148,19 +3153,19 @@ model Announcement {
   id                 String             @id @default(cuid())
   organizationId     String
   organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  title              String
-  content            String
+  title              String @db.LongText
+  content            String @db.LongText
   priority           String             @default("NORMAL") // NORMAL, IMPORTANT, URGENT
   audienceType       String             @default("ALL") // ALL, DEPARTMENT, ROLE, SELECTED
-  targetDepartmentId String?
-  targetRole         String?
+  targetDepartmentId String? @db.LongText
+  targetRole         String? @db.LongText
   
   authorId           String
   author             Employee           @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   
   publishedAt        DateTime           @default(now())
   expiresAt          DateTime?
-  attachments        String?            // JSON array of URLs
+  attachments        String? @db.LongText // JSON array of URLs
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -3212,9 +3217,9 @@ model AIMessage {
   conversationId  String
   conversation    AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   role            String         // USER, ASSISTANT, SYSTEM
-  content         String
-  sources         String?        // JSON array of { id, type, title, url, snippet }
-  actionPreview   String?        // JSON object of suggested actionable intent { actionType, title, params, confirmed }
+  content         String @db.LongText
+  sources         String? @db.LongText // JSON array of { id, type, title, url, snippet }
+  actionPreview   String? @db.LongText // JSON object of suggested actionable intent { actionType, title, params, confirmed }
   actionExecuted  Boolean        @default(false)
   createdAt       DateTime       @default(now())
 
@@ -3229,9 +3234,9 @@ model AIConfiguration {
   isEnabled           Boolean        @default(true)
   provider            String         @default("INTERNAL") // INTERNAL, GEMINI, OPENAI
   model               String         @default("crm-intelligence-v1")
-  apiKey              String?        // Encrypted / masked provider key
+  apiKey              String? @db.LongText // Encrypted / masked provider key
   maxTokensPerReq     Int            @default(4096)
-  featuresEnabled     String?        // JSON string of feature flags { assistant: true, summarizer: true, advisor: true, actions: true }
+  featuresEnabled     String? @db.LongText // JSON string of feature flags { assistant: true, summarizer: true, advisor: true, actions: true }
   updatedAt           DateTime       @updatedAt
 
   @@index([organizationId])
@@ -3244,11 +3249,11 @@ model AIUsageLog {
   userId          String
   user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   feature         String         // ASSISTANT, SUMMARY, ADVISOR, SEARCH, ACTION
-  model           String
+  model           String @db.LongText
   tokensUsed      Int            @default(0)
   durationMs      Int            @default(0)
   success         Boolean        @default(true)
-  errorMessage    String?
+  errorMessage    String? @db.LongText
   createdAt       DateTime       @default(now())
 
   @@index([organizationId])
@@ -3266,12 +3271,12 @@ model Account {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   code           String       // e.g. "1010", "1020", "2010", "4010"
-  name           String       // e.g. "Cash On Hand", "Operating Bank", "Accounts Receivable"
+  name           String @db.LongText // e.g. "Cash On Hand", "Operating Bank", "Accounts Receivable"
   type           String       // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
   subcategory    String       // CURRENT_ASSET, BANK, FIXED_ASSET, CURRENT_LIABILITY, TAX_PAYABLE, EQUITY, OPERATING_REVENUE, DIRECT_EXPENSE, OPERATING_EXPENSE
   currency       String       @default("INR")
   balance        Float        @default(0.0)
-  description    String?
+  description    String? @db.LongText
   isSystem       Boolean      @default(false)
   isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now())
@@ -3292,13 +3297,13 @@ model JournalEntry {
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   entryNumber    String        // e.g. "JRN-2026-0001"
   date           DateTime      @default(now())
-  reference      String?       // External ref or invoice/bill #
+  reference      String? @db.LongText // External ref or invoice/bill #
   sourceType     String        @default("MANUAL") // MANUAL, INVOICE, BILL, PAYMENT, EXPENSE, BANK_TRANSFER, OPENING_BALANCE
-  sourceId       String?
-  notes          String?
+  sourceId       String? @db.LongText
+  notes          String? @db.LongText
   totalAmount    Float         @default(0.0) // Debit sum = Credit sum
   status         String        @default("POSTED") // DRAFT, POSTED, VOID
-  createdById    String?
+  createdById    String? @db.LongText
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -3319,9 +3324,9 @@ model JournalLine {
   account        Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   type           String       // DEBIT, CREDIT
   amount         Float        // Positive absolute amount
-  description    String?
-  entityType     String?      // CLIENT, VENDOR, EMPLOYEE
-  entityId       String?
+  description    String? @db.LongText
+  entityType     String? @db.LongText // CLIENT, VENDOR, EMPLOYEE
+  entityId       String? @db.LongText
 
   @@index([journalEntryId])
   @@index([accountId])
@@ -3334,15 +3339,15 @@ model BankAccount {
   organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   accountId        String?           @unique
   account          Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  accountName      String            // e.g. "Main Corporate Current Account"
-  bankName         String            // e.g. "HDFC Bank", "ICICI Bank"
-  accountNumber    String            // Masked or complete number
+  accountName      String @db.LongText // e.g. "Main Corporate Current Account"
+  bankName         String @db.LongText // e.g. "HDFC Bank", "ICICI Bank"
+  accountNumber    String @db.LongText // Masked or complete number
   accountType      String            @default("CURRENT") // CURRENT, SAVINGS, CREDIT_CARD, CASH
   currency         String            @default("INR")
   currentBalance   Float             @default(0.0)
   availableBalance Float             @default(0.0)
-  ifscOrSwift      String?
-  branchName       String?
+  ifscOrSwift      String? @db.LongText
+  branchName       String? @db.LongText
   isDefault        Boolean           @default(false)
   lastSyncedAt     DateTime?
   createdAt        DateTime          @default(now())
@@ -3359,11 +3364,11 @@ model BankTransaction {
   bankAccountId String
   bankAccount   BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
   date          DateTime    @default(now())
-  type          String      // DEPOSIT, WITHDRAWAL, TRANSFER
+  type          String @db.LongText // DEPOSIT, WITHDRAWAL, TRANSFER
   amount        Float
-  payeeOrPayer  String?
-  reference     String?
-  description   String?
+  payeeOrPayer  String? @db.LongText
+  reference     String? @db.LongText
+  description   String? @db.LongText
   status        String      @default("UNRECONCILED") // UNRECONCILED, RECONCILED, EXCLUDED
   reconciledAt  DateTime?
   createdAt     DateTime    @default(now())
@@ -3387,9 +3392,9 @@ model Estimate {
   discountAmount Float        @default(0.0)
   total          Float        @default(0.0)
   status         String       @default("SENT") // DRAFT, SENT, ACCEPTED, DECLINED, CONVERTED, EXPIRED
-  notes          String?
-  terms          String?
-  items          String?      // JSON stringified items
+  notes          String? @db.LongText
+  terms          String? @db.LongText
+  items          String? @db.LongText // JSON stringified items
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -3412,8 +3417,8 @@ model SalesOrder {
   taxAmount      Float        @default(0.0)
   total          Float        @default(0.0)
   status         String       @default("CONFIRMED") // DRAFT, CONFIRMED, SHIPPED, INVOICED, CANCELLED
-  notes          String?
-  items          String?      // JSON stringified items
+  notes          String? @db.LongText
+  items          String? @db.LongText // JSON stringified items
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -3430,12 +3435,12 @@ model CreditNote {
   creditNoteNumber String       // e.g. "CN-2026-0001"
   clientId         String
   client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  invoiceId        String?
+  invoiceId        String? @db.LongText
   date             DateTime     @default(now())
   amount           Float        @default(0.0)
   balance          Float        @default(0.0)
   status           String       @default("OPEN") // OPEN, CLOSED, VOID
-  reason           String?
+  reason           String? @db.LongText
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
@@ -3456,7 +3461,7 @@ model VendorCredit {
   amount         Float        @default(0.0)
   balance        Float        @default(0.0)
   status         String       @default("OPEN") // OPEN, CLOSED, VOID
-  reason         String?
+  reason         String? @db.LongText
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -3470,7 +3475,7 @@ model TaxRate {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String       // e.g. "GST 18%", "GST 5%", "IGST 18%"
+  name           String @db.LongText // e.g. "GST 18%", "GST 5%", "IGST 18%"
   code           String       // e.g. "GST_18", "GST_5"
   rate           Float        // e.g. 18.0
   type           String       @default("GST") // GST, IGST, CGST, SGST, VAT, CUSTOM
@@ -3493,11 +3498,11 @@ model AccountingSetting {
   fiscalYearStart      String       @default("APR-MAR") // APR-MAR or JAN-DEC
   accountingMethod     String       @default("ACCRUAL") // ACCRUAL or CASH
   defaultCurrency      String       @default("INR")
-  gstin                String?
-  pan                  String?
-  legalTradeName       String?
-  state                String?
-  stateCode            String?
+  gstin                String? @db.LongText
+  pan                  String? @db.LongText
+  legalTradeName       String? @db.LongText
+  state                String? @db.LongText
+  stateCode            String? @db.LongText
   compositionScheme    Boolean      @default(false)
   reverseChargeEnabled Boolean      @default(false)
   invoicePrefix        String       @default("INV-")
@@ -3521,34 +3526,34 @@ model PreOnboardingSubmission {
   organizationId          String
   organization            Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   
-  firstName               String
-  lastName                String
+  firstName               String @db.LongText
+  lastName                String @db.LongText
   email                   String
-  phone                   String?
+  phone                   String? @db.LongText
   dateOfBirth             DateTime?
-  aadhaarNumber           String?
+  aadhaarNumber           String? @db.LongText
   
-  gender                  String?
-  maritalStatus           String?
-  bloodGroup              String?
-  currentAddress          String?
-  permanentAddress        String?
-  city                    String?
-  state                   String?
-  postalCode              String?
+  gender                  String? @db.LongText
+  maritalStatus           String? @db.LongText
+  bloodGroup              String? @db.LongText
+  currentAddress          String? @db.LongText
+  permanentAddress        String? @db.LongText
+  city                    String? @db.LongText
+  state                   String? @db.LongText
+  postalCode              String? @db.LongText
   country                 String?       @default("India")
   
-  emergencyContactName    String?
-  emergencyContactPhone   String?
-  emergencyContactRelation String?
+  emergencyContactName    String? @db.LongText
+  emergencyContactPhone   String? @db.LongText
+  emergencyContactRelation String? @db.LongText
   
-  highestDegree           String?
-  institution             String?
+  highestDegree           String? @db.LongText
+  institution             String? @db.LongText
   
   status                  String        @default("PENDING_REVIEW") // PENDING_REVIEW, ONBOARDED, REJECTED
-  createdEmployeeId       String?
+  createdEmployeeId       String? @db.LongText
   
-  notes                   String?
+  notes                   String? @db.LongText
   
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
@@ -3556,6 +3561,22 @@ model PreOnboardingSubmission {
   @@index([organizationId])
   @@index([status])
   @@index([email])
+}
+
+// ==========================================
+// DISTRIBUTED AUTH / ABUSE RATE LIMITING
+// ==========================================
+
+model RateLimitBucket {
+  key          String    @id @db.VarChar(191)
+  count        Int       @default(0)
+  windowStart  DateTime  @default(now())
+  lastAttempt  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([blockedUntil])
+  @@index([lastAttempt])
 }
 
 

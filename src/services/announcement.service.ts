@@ -197,7 +197,16 @@ export class AnnouncementService {
   /**
    * Mark announcement as read
    */
-  static async markAnnouncementRead(announcementId: string, employeeId: string) {
+  static async markAnnouncementRead(announcementId: string, employeeId: string, organizationId?: string) {
+    if (organizationId) {
+      const announcement = await db.announcement.findFirst({
+        where: { id: announcementId, organizationId },
+        select: { id: true },
+      });
+      if (!announcement) {
+        throw new Error("Announcement not found in active organization");
+      }
+    }
     return db.announcementRead.upsert({
       where: {
         announcementId_employeeId: {

@@ -308,22 +308,25 @@ export class AccountsService {
 
       return org ? [org] : [];
     } catch {
-      return [
-        {
-          id: "org_nfvs_studio",
-          name: "Naree Foundation Venture Studio (NFVS)",
-          code: "NFVS-STUDIO",
-          currency: "INR",
-          primaryColor: "#2563eb",
-        },
-        {
-          id: "org_naree_foundation",
-          name: "Naree Foundation",
-          code: "NAREE",
-          currency: "INR",
-          primaryColor: "#10b981",
-        },
-      ];
+      if (process.env.NODE_ENV === "development" && process.env.ALLOW_OFFLINE_DEV_AUTH === "true") {
+        return [
+          {
+            id: "org_nfvs_studio",
+            name: "Naree Foundation Venture Studio (NFVS)",
+            code: "NFVS-STUDIO",
+            currency: "INR",
+            primaryColor: "#2563eb",
+          },
+          {
+            id: "org_naree_foundation",
+            name: "Naree Foundation",
+            code: "NAREE",
+            currency: "INR",
+            primaryColor: "#10b981",
+          },
+        ];
+      }
+      return [];
     }
   }
 
@@ -1312,12 +1315,12 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { firstName: { contains: q, mode: "insensitive" } },
-            { lastName: { contains: q, mode: "insensitive" } },
-            { employeeNumber: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
-            { designation: { contains: q, mode: "insensitive" } },
+            { firstName: { contains: q } },
+            { lastName: { contains: q } },
+            { employeeNumber: { contains: q } },
+            { email: { contains: q } },
+            { phone: { contains: q } },
+            { designation: { contains: q } },
           ],
         },
         take: 8,
@@ -1330,10 +1333,10 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { code: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
+            { name: { contains: q } },
+            { code: { contains: q } },
+            { email: { contains: q } },
+            { phone: { contains: q } },
           ],
         },
         take: 6,
@@ -1343,10 +1346,10 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { displayName: { contains: q, mode: "insensitive" } },
-            { legalName: { contains: q, mode: "insensitive" } },
-            { vendorCode: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
+            { displayName: { contains: q } },
+            { legalName: { contains: q } },
+            { vendorCode: { contains: q } },
+            { email: { contains: q } },
           ],
         },
         take: 6,
@@ -1356,8 +1359,8 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { invoiceNumber: { contains: q, mode: "insensitive" } },
-            { notes: { contains: q, mode: "insensitive" } },
+            { invoiceNumber: { contains: q } },
+            { notes: { contains: q } },
           ],
         },
         take: 8,
@@ -1371,9 +1374,9 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { paymentReference: { contains: q, mode: "insensitive" } },
-            { transactionRef: { contains: q, mode: "insensitive" } },
-            { notes: { contains: q, mode: "insensitive" } },
+            { paymentReference: { contains: q } },
+            { transactionRef: { contains: q } },
+            { notes: { contains: q } },
           ],
         },
         take: 6,
@@ -1387,9 +1390,9 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { expenseNumber: { contains: q, mode: "insensitive" } },
-            { category: { contains: q, mode: "insensitive" } },
-            { description: { contains: q, mode: "insensitive" } },
+            { expenseNumber: { contains: q } },
+            { category: { contains: q } },
+            { description: { contains: q } },
           ],
         },
         take: 6,
@@ -1402,9 +1405,9 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { entryNumber: { contains: q, mode: "insensitive" } },
-            { reference: { contains: q, mode: "insensitive" } },
-            { notes: { contains: q, mode: "insensitive" } },
+            { entryNumber: { contains: q } },
+            { reference: { contains: q } },
+            { notes: { contains: q } },
           ],
         },
         take: 5,
@@ -1414,8 +1417,8 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { code: { contains: q, mode: "insensitive" } },
+            { name: { contains: q } },
+            { code: { contains: q } },
           ],
         },
         take: 5,
@@ -1425,9 +1428,9 @@ export class AccountsService {
         where: {
           organizationId: { in: targetOrgIds },
           OR: [
-            { accountName: { contains: q, mode: "insensitive" } },
-            { bankName: { contains: q, mode: "insensitive" } },
-            { accountNumber: { contains: q, mode: "insensitive" } },
+            { accountName: { contains: q } },
+            { bankName: { contains: q } },
+            { accountNumber: { contains: q } },
           ],
         },
         take: 4,
@@ -1437,8 +1440,8 @@ export class AccountsService {
         where: {
           id: { in: targetOrgIds },
           OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { code: { contains: q, mode: "insensitive" } },
+            { name: { contains: q } },
+            { code: { contains: q } },
           ],
         },
         take: 4,
@@ -1877,8 +1880,8 @@ export class AccountsService {
           ...(q
             ? {
                 OR: [
-                  { invoiceNumber: { contains: q, mode: "insensitive" } },
-                  { notes: { contains: q, mode: "insensitive" } },
+                  { invoiceNumber: { contains: q } },
+                  { notes: { contains: q } },
                 ],
               }
             : {}),
@@ -1898,9 +1901,9 @@ export class AccountsService {
           ...(q
             ? {
                 OR: [
-                  { paymentReference: { contains: q, mode: "insensitive" } },
-                  { transactionRef: { contains: q, mode: "insensitive" } },
-                  { notes: { contains: q, mode: "insensitive" } },
+                  { paymentReference: { contains: q } },
+                  { transactionRef: { contains: q } },
+                  { notes: { contains: q } },
                 ],
               }
             : {}),
@@ -1920,9 +1923,9 @@ export class AccountsService {
           ...(q
             ? {
                 OR: [
-                  { expenseNumber: { contains: q, mode: "insensitive" } },
-                  { category: { contains: q, mode: "insensitive" } },
-                  { description: { contains: q, mode: "insensitive" } },
+                  { expenseNumber: { contains: q } },
+                  { category: { contains: q } },
+                  { description: { contains: q } },
                 ],
               }
             : {}),
@@ -2054,15 +2057,33 @@ export class AccountsService {
     }
   ) {
     const orgId = this.getOrgId(user);
+    const amount = Number(data.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Payment amount must be greater than zero");
+    }
+
     const invoice = await db.invoice.findFirst({
       where: { id: data.invoiceId, organizationId: orgId },
       include: { client: true },
     });
 
     if (!invoice) throw new Error("Invoice not found in current organization");
-    if (data.amount <= 0) throw new Error("Payment amount must be greater than zero");
+    if (amount > invoice.balance + 0.01) {
+      throw new Error(`Payment amount cannot exceed remaining balance (${invoice.balance})`);
+    }
 
-    const newPaidAmount = invoice.paidAmount + data.amount;
+    let bankAccountAcc: { id: string; accountId: string | null } | null = null;
+    if (data.bankAccountId) {
+      bankAccountAcc = await db.bankAccount.findFirst({
+        where: { id: data.bankAccountId, organizationId: orgId },
+        select: { id: true, accountId: true },
+      });
+      if (!bankAccountAcc) {
+        throw new Error("Forbidden: Bank account does not belong to current organization");
+      }
+    }
+
+    const newPaidAmount = invoice.paidAmount + amount;
     const newBalance = Math.max(0, invoice.total - newPaidAmount);
     const newStatus = newBalance === 0 ? "PAID" : "PARTIALLY_PAID";
 
@@ -2075,7 +2096,7 @@ export class AccountsService {
         paymentReference: paymentRef,
         invoiceId: invoice.id,
         clientId: invoice.clientId,
-        amount: data.amount,
+        amount,
         currency: invoice.currency,
         paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
         paymentMethod: data.paymentMethod,
@@ -2097,13 +2118,9 @@ export class AccountsService {
     });
 
     // 3. Post Double-Entry Journal: Dr. Bank / Cr. Accounts Receivable
-    const bankAccountAcc = data.bankAccountId
-      ? await db.bankAccount.findUnique({ where: { id: data.bankAccountId }, select: { accountId: true } })
-      : null;
-
     const bankAcc =
       (bankAccountAcc?.accountId
-        ? await db.account.findUnique({ where: { id: bankAccountAcc.accountId } })
+        ? await db.account.findFirst({ where: { id: bankAccountAcc.accountId, organizationId: orgId } })
         : null) ||
       (await db.account.findFirst({ where: { organizationId: orgId, code: "1030" } })) ||
       (await db.account.findFirst({ where: { organizationId: orgId, subcategory: "BANK" } }));
@@ -2121,14 +2138,14 @@ export class AccountsService {
           reference: `Payment for ${invoice.invoiceNumber}`,
           sourceType: "PAYMENT",
           sourceId: payment.id,
-          totalAmount: data.amount,
+          totalAmount: amount,
           status: "POSTED",
           lines: {
             create: [
               {
                 accountId: bankAcc.id,
                 type: "DEBIT",
-                amount: data.amount,
+                amount,
                 description: `Payment received from ${invoice.client?.name || "Client"}`,
                 entityType: "CLIENT",
                 entityId: invoice.clientId || undefined,
@@ -2136,7 +2153,7 @@ export class AccountsService {
               {
                 accountId: arAcc.id,
                 type: "CREDIT",
-                amount: data.amount,
+                amount,
                 description: `Settlement for Invoice #${invoice.invoiceNumber}`,
                 entityType: "CLIENT",
                 entityId: invoice.clientId || undefined,
@@ -2149,14 +2166,14 @@ export class AccountsService {
       // Update Bank balance
       await db.account.update({
         where: { id: bankAcc.id },
-        data: { balance: { increment: data.amount } },
+        data: { balance: { increment: amount } },
       });
-      if (data.bankAccountId) {
+      if (bankAccountAcc) {
         await db.bankAccount.update({
-          where: { id: data.bankAccountId },
+          where: { id: bankAccountAcc.id },
           data: {
-            currentBalance: { increment: data.amount },
-            availableBalance: { increment: data.amount },
+            currentBalance: { increment: amount },
+            availableBalance: { increment: amount },
           },
         });
       }
@@ -2170,7 +2187,7 @@ export class AccountsService {
         action: "PAYMENT_RECORDED",
         entity: "Payment",
         entityId: payment.id,
-        newValue: JSON.stringify({ amount: data.amount, invoiceNumber: invoice.invoiceNumber }),
+        newValue: JSON.stringify({ amount, invoiceNumber: invoice.invoiceNumber }),
       },
     });
 
@@ -2204,11 +2221,23 @@ export class AccountsService {
     let totalCredit = 0;
 
     for (const line of data.lines) {
-      if (line.amount <= 0) throw new Error("Line amount must be positive");
-      if (line.type === "DEBIT") totalDebit += line.amount;
-      else if (line.type === "CREDIT") totalCredit += line.amount;
+      const amt = Number(line.amount);
+      if (!Number.isFinite(amt) || amt <= 0) throw new Error("Line amount must be positive");
+      line.amount = amt;
+      if (line.type === "DEBIT") totalDebit += amt;
+      else if (line.type === "CREDIT") totalCredit += amt;
       else throw new Error(`Invalid line type: ${line.type}`);
     }
+
+    // Verify all referenced accounts belong to the active organization
+    const accountIds = Array.from(new Set(data.lines.map((l) => l.accountId)));
+    const orgAccounts = await db.account.findMany({
+      where: { id: { in: accountIds }, organizationId: orgId },
+    });
+    if (orgAccounts.length !== accountIds.length) {
+      throw new Error("Forbidden: One or more accounts do not belong to the active organization");
+    }
+    const accountMap = new Map(orgAccounts.map((a) => [a.id, a]));
 
     // Financial validation: Debits must strictly equal Credits (with tolerance for floating points)
     const diff = Math.abs(totalDebit - totalCredit);
@@ -2247,7 +2276,7 @@ export class AccountsService {
     for (const line of data.lines) {
       const isDebit = line.type === "DEBIT";
       // Assets & Expenses increase on Debit; Liabilities, Equity & Income increase on Credit
-      const acc = await db.account.findUnique({ where: { id: line.accountId } });
+      const acc = accountMap.get(line.accountId);
       if (acc) {
         let delta = 0;
         if (acc.type === "ASSET" || acc.type === "EXPENSE") {

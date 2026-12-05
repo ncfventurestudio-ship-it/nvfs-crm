@@ -1,5 +1,7 @@
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
+import { isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { AccountsStore } from "@/lib/accounts-store";
 import { AuditService } from "./audit.service";
 
@@ -32,19 +34,36 @@ export class ExpenseService {
    */
   static async getExpenses(user: AuthenticatedUser, filters?: ExpenseFilters) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (isDbCircuitOpen()) {
-      return AccountsStore.getExpenses(orgId, filters?.category, filters?.status);
+      if (isOfflineDevAuthEnabled()) return AccountsStore.getExpenses(orgId, filters?.category, filters?.status);
+      throw new Error("Database temporarily unavailable");
     }
 
     const where: any = { organizationId: orgId };
+    const isFinOrExec = this.isExecutive(user) || isFinanceAuthorized(user, false);
+    const isDeptMgr = user.roleCode === "DEPARTMENT_HEAD" || user.roleCode === "MANAGER";
 
-    // Standard staff only see their own expenses unless scoped/privileged
-    if (filters?.scope === "my" || (!this.isExecutive(user) && user.roleCode !== "DEPARTMENT_HEAD" && user.roleCode !== "MANAGER")) {
+    if (filters?.scope === "my" || (!isFinOrExec && !isDeptMgr)) {
       where.employeeId = user.employee.id;
-    } else if (user.roleCode === "DEPARTMENT_HEAD" && filters?.scope !== "all") {
-      where.departmentId = user.employee.departmentId;
+    } else if (!isFinOrExec && isDeptMgr) {
+      // Managers / department heads are strictly scoped to their own department or direct reports
+      where.OR = [
+        ...(user.employee.departmentId ? [{ departmentId: user.employee.departmentId }] : []),
+        { employee: { managerId: user.employee.id } },
+        { employeeId: user.employee.id },
+      ];
+      if (filters?.employeeId) {
+        where.employeeId = filters.employeeId;
+      }
+    } else {
+      if (filters?.departmentId) {
+        where.departmentId = filters.departmentId;
+      }
+      if (filters?.employeeId) {
+        where.employeeId = filters.employeeId;
+      }
     }
 
     if (filters?.category && filters.category !== "ALL") {
@@ -52,12 +71,6 @@ export class ExpenseService {
     }
     if (filters?.status && filters.status !== "ALL") {
       where.status = filters.status;
-    }
-    if (filters?.departmentId) {
-      where.departmentId = filters.departmentId;
-    }
-    if (filters?.employeeId) {
-      where.employeeId = filters.employeeId;
     }
 
     try {
@@ -72,7 +85,8 @@ export class ExpenseService {
       });
     } catch (err) {
       recordDbFailure(err);
-      return AccountsStore.getExpenses(orgId, filters?.category, filters?.status);
+      if (isOfflineDevAuthEnabled()) return AccountsStore.getExpenses(orgId, filters?.category, filters?.status);
+      throw err;
     }
   }
 
@@ -81,7 +95,7 @@ export class ExpenseService {
    */
   static async createExpense(user: AuthenticatedUser, data: CreateExpenseInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (data.amount <= 0) {
       throw new Error("Expense amount must be greater than zero");
@@ -90,6 +104,7 @@ export class ExpenseService {
     const currentYear = new Date().getFullYear();
 
     if (isDbCircuitOpen()) {
+      if (!isOfflineDevAuthEnabled()) throw new Error("Database temporarily unavailable");
       return AccountsStore.addExpense({
         id: `exp_${orgId}_${Date.now()}`,
         organizationId: orgId,
@@ -113,6 +128,11 @@ export class ExpenseService {
 
       const departmentId = data.departmentId || user.employee.departmentId;
       if (!departmentId) throw new Error("Employee must be associated with a department");
+      const dept = await db.department.findFirst({
+        where: { id: departmentId, organizationId: orgId },
+        select: { id: true },
+      });
+      if (!dept) throw new Error("Forbidden: Invalid department for organization");
 
       const expense = await db.expense.create({
         data: {
@@ -134,6 +154,7 @@ export class ExpenseService {
       return expense;
     } catch (err) {
       recordDbFailure(err);
+      if (!isOfflineDevAuthEnabled()) throw err;
       return AccountsStore.addExpense({
         id: `exp_${orgId}_${Date.now()}`,
         organizationId: orgId,
@@ -162,7 +183,7 @@ export class ExpenseService {
     metadata?: { reason?: string; paymentMethod?: string; paymentReference?: string }
   ) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const expense = await db.expense.findUnique({
       where: { id },
@@ -172,6 +193,14 @@ export class ExpenseService {
     if (!expense || expense.organizationId !== orgId) {
       throw new Error("Expense not found or unauthorized");
     }
+
+    const isFinOrExec = this.isExecutive(user) || isFinanceAuthorized(user, true);
+    const isDeptOrMgr = user.roleCode === "DEPARTMENT_HEAD" || user.roleCode === "MANAGER";
+    const isInDeptOrReport =
+      expense.departmentId === user.employee.departmentId ||
+      expense.employee?.managerId === user.employee.id;
+    const isSelfExpense = expense.employeeId === user.employee.id;
+    const isTopExec = ["SUPER_ADMIN", "CEO", "CHAIRPERSON"].includes(user.roleCode);
 
     const prevStatus = expense.status;
     let newStatus = prevStatus;
@@ -187,6 +216,12 @@ export class ExpenseService {
         if (expense.status !== "SUBMITTED") {
           throw new Error(`Cannot move expense with status ${expense.status} to under review`);
         }
+        if (!isFinOrExec && !(isDeptOrMgr && isInDeptOrReport)) {
+          throw new Error("Forbidden: You do not have permission to review this expense");
+        }
+        if (isSelfExpense && !isTopExec) {
+          throw new Error("Forbidden: You cannot review your own expense claim");
+        }
         newStatus = "UNDER_REVIEW";
         break;
 
@@ -194,8 +229,11 @@ export class ExpenseService {
         if (!["SUBMITTED", "UNDER_REVIEW"].includes(expense.status)) {
           throw new Error(`Cannot approve expense with status ${expense.status}`);
         }
-        if (!this.isExecutive(user) && !user.permissions.includes("expense.approve") && user.roleCode !== "DEPARTMENT_HEAD" && user.roleCode !== "MANAGER") {
+        if (!isFinOrExec && !user.permissions.includes("expense.approve") && !(isDeptOrMgr && isInDeptOrReport)) {
           throw new Error("Forbidden: You do not have permission to approve corporate expenses");
+        }
+        if (isSelfExpense && !isTopExec) {
+          throw new Error("Forbidden: You cannot self-approve your own expense claim");
         }
         newStatus = "APPROVED";
         approverId = user.employee.id;
@@ -207,8 +245,11 @@ export class ExpenseService {
         if (!["SUBMITTED", "UNDER_REVIEW"].includes(expense.status)) {
           throw new Error(`Cannot reject expense with status ${expense.status}`);
         }
-        if (!this.isExecutive(user) && !user.permissions.includes("expense.reject") && user.roleCode !== "DEPARTMENT_HEAD" && user.roleCode !== "MANAGER") {
+        if (!isFinOrExec && !user.permissions.includes("expense.reject") && !(isDeptOrMgr && isInDeptOrReport)) {
           throw new Error("Forbidden: You do not have permission to reject expenses");
+        }
+        if (isSelfExpense && !isTopExec) {
+          throw new Error("Forbidden: You cannot reject your own expense claim");
         }
         newStatus = "REJECTED";
         rejectionReason = metadata?.reason || "Rejected during expense review";
@@ -218,7 +259,7 @@ export class ExpenseService {
         if (expense.status !== "APPROVED") {
           throw new Error("Only approved expenses can be disbursed and marked as paid");
         }
-        if (!this.isExecutive(user) && !user.permissions.includes("finance.manage")) {
+        if (!isFinOrExec && !user.permissions.includes("finance.manage")) {
           throw new Error("Forbidden: Only finance officers can disburse expense payments");
         }
         newStatus = "PAID";
@@ -292,7 +333,7 @@ export class ExpenseService {
    */
   static async getPayables(user: AuthenticatedUser) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const approvedExpenses = await db.expense.findMany({
       where: { organizationId: orgId, status: "APPROVED" },

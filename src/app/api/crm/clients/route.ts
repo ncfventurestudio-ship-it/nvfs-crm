@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
 import { ClientService } from "@/services/client.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -27,6 +27,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, false)) {
+      return errorResponse("Forbidden: CRM access required", "FORBIDDEN", 403);
+    }
 
     const { searchParams } = new URL(req.url);
     const filters = {
@@ -67,6 +70,9 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json();
     const parse = createClientSchema.safeParse(body);

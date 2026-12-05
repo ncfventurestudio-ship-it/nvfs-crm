@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,6 +10,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
 
     const { searchParams } = new URL(req.url);
     const companyId = searchParams.get("companyId") || undefined;
@@ -19,7 +23,10 @@ export async function GET(req: NextRequest) {
     const limit = parseInt(searchParams.get("limit") || "25", 10);
 
     const fallbackTransactions = () => {
-      const orgId = companyId && companyId !== "ALL" ? companyId : user.activeCompany?.id || "org_nfvs_studio";
+      const orgId =
+        AccountsService.isGlobalAccountsAuthorized(user) && companyId && companyId !== "ALL"
+          ? companyId
+          : resolveAuthorizedOrgId(user, companyId === "ALL" ? undefined : companyId);
       const allTxns: any[] = [];
       const invoices = AccountsStore.getInvoices(orgId);
       const bills = AccountsStore.getBills(orgId);
@@ -124,7 +131,8 @@ export async function GET(req: NextRequest) {
     };
 
     if (isDbCircuitOpen()) {
-      return fallbackTransactions();
+      if (isOfflineDevAuthEnabled()) return fallbackTransactions();
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -138,13 +146,17 @@ export async function GET(req: NextRequest) {
       });
 
       return successResponse(data);
-    } catch (dbErr) {
+    } catch (dbErr: any) {
+      if (dbErr instanceof TenantIsolationError || dbErr?.message?.includes("Forbidden")) {
+        return errorResponse(dbErr.message, "FORBIDDEN", 403);
+      }
       recordDbFailure(dbErr);
-      return fallbackTransactions();
+      if (isOfflineDevAuthEnabled()) return fallbackTransactions();
+      return errorResponse("Failed to retrieve transactions", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Global Transactions Error]:", error);
-    const status = error.message?.includes("Forbidden") ? 403 : 500;
-    return errorResponse(error.message || "Failed to retrieve transactions", "ERROR", status);
+    const status = error instanceof TenantIsolationError || error.message?.includes("Forbidden") ? 403 : 500;
+    return errorResponse(error.message || "Failed to retrieve transactions", status === 403 ? "FORBIDDEN" : "ERROR", status);
   }
 }

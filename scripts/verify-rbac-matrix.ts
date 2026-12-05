@@ -131,6 +131,45 @@ async function runRbacMatrixTests() {
   };
 
   try {
+    // Mock db.organization & db.session in-memory for isolated RBAC matrix tests
+    const origOrgFindUnique = db.organization?.findUnique;
+    const origSessCreate = (db as any).session?.create;
+    const origSessFindUnique = (db as any).session?.findUnique;
+    const origSessUpdate = (db as any).session?.update;
+    const origSessUpdateMany = (db as any).session?.updateMany;
+    const mockSessions = new Map<string, any>();
+
+    if (db.organization) {
+      db.organization.findUnique = (async (args: any) => {
+        if (args?.where?.id === ORG_NAREE) {
+          return { id: ORG_NAREE, name: "Naree Foundation", code: "NAREE", primaryColor: "#10b981", status: "ACTIVE" };
+        }
+        if (args?.where?.id === ORG_NFVS) {
+          return { id: ORG_NFVS, name: "Naree Foundation Venture Studio (NFVS)", code: "NFVS-STUDIO", primaryColor: "#2563eb", status: "ACTIVE" };
+        }
+        return null;
+      }) as any;
+    }
+    if ((db as any).session) {
+      (db as any).session.create = async (args: any) => {
+        const rec = { id: `rbac_sess_${mockSessions.size + 1}`, ...args.data, createdAt: new Date(), revokedAt: null };
+        mockSessions.set(rec.sessionTokenHash, rec);
+        return rec;
+      };
+      (db as any).session.findUnique = async (args: any) => mockSessions.get(args?.where?.sessionTokenHash) || null;
+      (db as any).session.update = async (args: any) => {
+        const rec = mockSessions.get(args?.where?.sessionTokenHash);
+        if (rec && args?.data) Object.assign(rec, args.data);
+        return rec;
+      };
+      (db as any).session.updateMany = async (args: any) => {
+        for (const rec of mockSessions.values()) {
+          if (rec.userId === args?.where?.userId && rec.revokedAt === null) Object.assign(rec, args.data);
+        }
+        return { count: 1 };
+      };
+    }
+
     // ── TEST 1: Super Admin blocked from modifying operational business data ─────
     let superAdminMutationBlocked = false;
     try {
@@ -426,6 +465,13 @@ async function runRbacMatrixTests() {
     // Restore original functions
     setMockCurrentUser(null);
     if (origClientFind && db.client) db.client.findUnique = origClientFind;
+    if (origOrgFindUnique && db.organization) db.organization.findUnique = origOrgFindUnique;
+    if ((db as any).session) {
+      (db as any).session.create = origSessCreate;
+      (db as any).session.findUnique = origSessFindUnique;
+      (db as any).session.update = origSessUpdate;
+      (db as any).session.updateMany = origSessUpdateMany;
+    }
   } catch (err: any) {
     console.error("Test execution exception:", err);
   }

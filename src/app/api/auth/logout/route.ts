@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import {
   getCurrentUser,
   SESSION_COOKIE_NAME,
+  ACTIVE_COMPANY_COOKIE_NAME,
   invalidateUserSessionCache,
   verifySessionToken,
   revokeSession,
@@ -19,6 +20,11 @@ export async function POST(req: NextRequest) {
 
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value || cookieStore?.get(SESSION_COOKIE_NAME)?.value;
 
+  let user: any = null;
+  try {
+    user = await getCurrentUser();
+  } catch {}
+
   // Revoke session server-side
   if (token) {
     if (token.startsWith("sess_")) {
@@ -31,35 +37,40 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  let user: any = null;
-  try {
-    user = await getCurrentUser();
-  } catch {}
-
   if (user) {
     invalidateUserSessionCache(user.id);
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
     await AuditService.logMutation({
       actorId: user.id,
+      organizationId: user.activeCompany?.id || user.employee?.organizationId,
       action: "AUTH_LOGOUT",
       entity: "User",
       entityId: user.id,
       metadata: { source: "logout_route" },
-      ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
+      ipAddress: ip,
       userAgent: req.headers.get("user-agent") || "Browser",
     }).catch(() => {});
   }
 
-  // Clear session cookies
+  const response = successResponse({ loggedOut: true });
+  const expiredOpts = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: 0,
+    expires: new Date(0),
+  };
+
+  response.cookies.set(SESSION_COOKIE_NAME, "", expiredOpts);
+  response.cookies.set(ACTIVE_COMPANY_COOKIE_NAME, "", expiredOpts);
+
   if (cookieStore) {
-    cookieStore.set(SESSION_COOKIE_NAME, "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 0,
-      expires: new Date(0),
-    });
+    try {
+      cookieStore.set(SESSION_COOKIE_NAME, "", expiredOpts);
+      cookieStore.set(ACTIVE_COMPANY_COOKIE_NAME, "", expiredOpts);
+    } catch {}
   }
 
-  return successResponse({ loggedOut: true });
+  return response;
 }

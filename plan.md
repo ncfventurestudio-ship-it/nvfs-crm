@@ -1,17 +1,15 @@
-# Authentication Security & Maintenance Plan
+# NVFS CRM — Security, Reliability & Maintenance Plan
 
-## 1. Completed Security Milestones
-- [x] **Block 0**: Comprehensive repository discovery and baseline audit completed ([`baseline_audit_report.md`](baseline_audit_report.md)).
-- [x] **Block 1.1**: Excised all production offline authentication fallbacks, master passwords, and synthetic persona reconstruction. Fixed Google SSO auto-privilege escalation.
-- [x] **Block 1.2**: Enforced bcrypt verification, policy complexity checks, and session invalidation on password change.
-- [x] **Block 1.3**: Implemented server-managed opaque sessions with SHA-256 token hashing, Prisma `Session` model, and SQL migration.
-- [x] **Block 1.4**: Edge-safe Next.js middleware, CSRF origin verification, and centralized authorization helpers (`requireAuth`, `requireRole`, `requireCompanyAccess`). Protected `/api/audit`.
-- [x] **Block 1.5**: Sliding-window rate limiting on login and password reset endpoints, HTTP 429 throttling with `Retry-After`, and user enumeration protection.
-- [x] **Block 1.6**: 20 automated security tests implemented and verified (100% pass rate).
+**Last Updated:** `2026-12-05`
 
----
+## 1. Completed Milestones
+- [x] **Block 0:** Full repository audit & Hostinger MySQL cutover completed ([FINAL_PROJECT_AUDIT_REPORT.md](reports/FINAL_PROJECT_AUDIT_REPORT.md)).
+- [x] **Block 1 (Stage 2):** Google/Gmail login completely removed; opaque DB sessions, secret validation, CSRF middleware, and distributed DB rate limiting implemented.
+- [x] **Block 2 (Stage 3–4):** Multi-tenant isolation, RBAC enforcement, horizontal IDOR protection, mass-assignment prevention, private document storage, CSV formula escaping, and password-reset privacy completed across all API namespaces.
+- [x] **Block 3 (Stage 5–6):** N+1 query loops, memoized seeding, SQL aggregates, composite indexes, security headers, destructive script guards, and non-breaking dependency security updates (`next@16.5.0`, `zod`, `nodemailer`) completed.
+- [x] **Block 4 (Stage 7–8):** Frontend `next/dynamic` lazy chunks, waterfall removal, debouncing, 5 automated security/IDOR/file/RBAC/regression suites (`60 / 60` passing), and full documentation completed.
 
-## 2. Upcoming Milestones
-- [ ] **Block 2**: Multi-tenant data isolation & IDOR remediation across all 19 identified entity API routes.
-- [ ] **Block 3**: Background scheduler runner implementation for `ReminderEngineService` and `EscalationEngineService`.
-- [ ] **Block 4**: Employee store consolidation: retire file-based `EmployeeStore` fallbacks in `employee-onboarding.service.ts`.
+## 2. Planned Follow-Up Engineering Backlog
+- [ ] Evaluate major upgrade from `prisma@6.19.3` to `prisma@7.10.1+` in a dedicated QA cycle to clear the remaining 4 high CLI/config transitive advisories (`deepmerge-ts`, `effect`).
+- [ ] Progressively eliminate legacy ESLint `@typescript-eslint/no-explicit-any` errors across older UI modules (`npm run lint`).
+- [ ] Run an authenticated browser Lighthouse / Core Web Vitals pass against staging once deployed with `ALLOW_OFFLINE_DEV_AUTH` unset.

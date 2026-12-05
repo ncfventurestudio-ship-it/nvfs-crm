@@ -70,7 +70,8 @@ interface CachedUserSession {
 
 const userSessionMemoryCache = new Map<string, CachedUserSession>();
 const inFlightUserPromises = new Map<string, Promise<AuthenticatedUser | null>>();
-const CACHE_TTL_MS = 120 * 1000; // 120 seconds (2 minutes)
+const CACHE_TTL_MS = 15 * 1000; // 15 seconds (limits stale role/permission exposure)
+const MAX_USER_CACHE_ENTRIES = 2000;
 
 export function invalidateUserSessionCache(userId?: string) {
   inFlightUserPromises.clear();
@@ -105,17 +106,14 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     let userId: string;
     let activeCompanyId: string | null = null;
 
-    if (token.startsWith("sess_")) {
-      const session = await SessionManager.validateSession(token);
-      if (!session) return null;
-      userId = session.userId;
-      activeCompanyId = session.activeCompanyId || null;
-    } else {
-      const payload = parseSessionToken(token);
-      if (!payload) return null;
-      userId = payload.userId;
-      activeCompanyId = payload.activeCompanyId || null;
+    if (!token.startsWith("sess_")) {
+      return null;
     }
+
+    const session = await SessionManager.validateSession(token);
+    if (!session) return null;
+    userId = session.userId;
+    activeCompanyId = session.activeCompanyId || null;
 
     const requestedCompanyId =
       cookieStore.get(ACTIVE_COMPANY_COOKIE_NAME)?.value || activeCompanyId || null;
@@ -134,22 +132,28 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       return existingPromise;
     }
 
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+
     const loadPromise = (async () => {
       if (isDbCircuitOpen()) {
-        const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
-        if (offlineUser && offlineUser.isActive) {
-          userSessionMemoryCache.set(userId, {
-            user: offlineUser,
-            cachedAt: now,
-            companyKey: cacheKey,
-          });
-          return offlineUser;
+        if (isIsolatedDevAllowed) {
+          const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
+          if (offlineUser && offlineUser.isActive) {
+            userSessionMemoryCache.set(userId, {
+              user: offlineUser,
+              cachedAt: now,
+              companyKey: cacheKey,
+            });
+            return offlineUser;
+          }
         }
         return null;
       }
 
       try {
-        // Load user with roles and memberships with fast timeout
+        // Load user with roles and memberships
         const dbLookup = db.user.findUnique({
           where: { id: userId },
           include: {
@@ -181,10 +185,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
             },
           },
         });
-        const isIsolatedDevAllowed =
-          process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
-          (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
-        const dbTimeoutMs = isIsolatedDevAllowed ? 200 : 15000;
+        const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
         const user = await Promise.race([
           dbLookup,
           new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Database operation timed out")), dbTimeoutMs)),
@@ -413,6 +414,10 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       permissions: activePermissions,
     };
 
+        if (userSessionMemoryCache.size >= MAX_USER_CACHE_ENTRIES) {
+          const oldestKey = userSessionMemoryCache.keys().next().value;
+          if (oldestKey) userSessionMemoryCache.delete(oldestKey);
+        }
         userSessionMemoryCache.set(userId, {
           user: authenticatedUser,
           cachedAt: now,
@@ -422,9 +427,6 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         return authenticatedUser;
       } catch (err: any) {
         recordDbFailure(err);
-        const isIsolatedDevAllowed =
-          process.env.ALLOW_OFFLINE_DEV_AUTH === "true" ||
-          (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test");
 
         if (isIsolatedDevAllowed) {
           const offlineUser = getOfflineUserByIdOrEmail(userId, requestedCompanyId);
@@ -500,4 +502,81 @@ export async function requireCompanyAccess(companyId: string): Promise<Authentic
     throw new Error(`FORBIDDEN: Access denied for organization [${companyId}].`);
   }
   return user;
+}
+
+/**
+ * Checks if user holds a given permission (from DB rolePermissions or role defaults).
+ */
+export function userHasPermission(user: AuthenticatedUser, perm: string): boolean {
+  if (user.roleCode === "SUPER_ADMIN") return true;
+  return Array.isArray(user.permissions) && (user.permissions.includes("*") || user.permissions.includes(perm));
+}
+
+function empContextStrings(user: AuthenticatedUser): string {
+  return [
+    user.employee?.departmentCode,
+    user.employee?.departmentName,
+    user.employee?.designation,
+    user.email,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+export function isOfflineDevAuthEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+}
+
+export function isFinanceAuthorized(user: AuthenticatedUser, write = false): boolean {
+  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CFO", "COO", "ACCOUNTANT"];
+  const execWrite = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CFO", "ACCOUNTANT"];
+  if (write ? execWrite.includes(user.roleCode) : execRead.includes(user.roleCode)) return true;
+  if (userHasPermission(user, write ? "finance:write" : "finance:read")) return true;
+  const ctx = empContextStrings(user);
+  return ctx.includes("finance") || ctx.includes("account") || (user.employee?.departmentCode || "").toUpperCase() === "FIN";
+}
+
+export function isCrmAuthorized(user: AuthenticatedUser, write = false): boolean {
+  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CMO", "COO"];
+  const execWrite = ["SUPER_ADMIN", "ADMIN", "CMO", "CEO", "CHAIRPERSON", "COO"];
+  if (write ? execWrite.includes(user.roleCode) : execRead.includes(user.roleCode)) return true;
+  if (userHasPermission(user, write ? "crm:write" : "crm:read")) return true;
+  const ctx = empContextStrings(user);
+  const dept = (user.employee?.departmentCode || "").toUpperCase();
+  return (
+    ctx.includes("market") ||
+    ctx.includes("crm") ||
+    ctx.includes("sales") ||
+    ctx.includes("growth") ||
+    ctx.includes("business") ||
+    dept === "MKT" ||
+    dept === "SAL" ||
+    dept === "BD" ||
+    dept === "CRM"
+  );
+}
+
+export function isOperationsAuthorized(user: AuthenticatedUser, write = false): boolean {
+  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CTO", "CIO"];
+  const execWrite = ["ADMIN", "COO", "CTO", "CIO", "DEPARTMENT_HEAD", "MANAGER"];
+  if (write ? execWrite.includes(user.roleCode) : execRead.includes(user.roleCode)) return true;
+  if (userHasPermission(user, write ? "operations:write" : "operations:read")) return true;
+  const ctx = empContextStrings(user);
+  const dept = (user.employee?.departmentCode || "").toUpperCase();
+  return ctx.includes("operation") || ctx.includes("international") || dept === "OPS" || dept === "INTL";
+}
+
+export function isInventoryAuthorized(user: AuthenticatedUser, write = false): boolean {
+  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CFO", "CTO", "CIO"];
+  const execWrite = ["ADMIN", "COO", "CFO", "CTO"];
+  if (write ? execWrite.includes(user.roleCode) : execRead.includes(user.roleCode)) return true;
+  if (userHasPermission(user, write ? "inventory:write" : "inventory:read")) return true;
+  const ctx = empContextStrings(user);
+  const dept = (user.employee?.departmentCode || "").toUpperCase();
+  return ctx.includes("operation") || ctx.includes("procurement") || ctx.includes("inventory") || dept === "OPS";
+}
+
+export function isHrOrAdmin(user: AuthenticatedUser): boolean {
+  return ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR"].includes(user.roleCode);
 }

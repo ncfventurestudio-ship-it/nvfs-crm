@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 import { EventBusService } from "./event-bus.service";
-import { buildCrmScopeFilter, parseCrmDateRange } from "@/lib/crm-query";
+import { buildCrmScopeFilter, canAccessCrmRecord, parseCrmDateRange } from "@/lib/crm-query";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 
 export interface CreateClientInput {
   name: string;
@@ -66,9 +67,7 @@ export function invalidateClientCache(organizationId?: string) {
 
 export class ClientService {
   static getOrgId(user: AuthenticatedUser): string {
-    const id = user.activeCompany?.id || user.employee?.organizationId;
-    if (!id) throw new Error("Authenticated user has no associated organization");
-    return id;
+    return resolveAuthorizedOrgId(user);
   }
 
   static isExecutive(user: AuthenticatedUser): boolean {
@@ -120,11 +119,11 @@ export class ClientService {
         ...(where.AND || []),
         {
           OR: [
-            { name: { contains: clean, mode: "insensitive" } },
-            { code: { contains: clean, mode: "insensitive" } },
-            { email: { contains: clean, mode: "insensitive" } },
-            { phone: { contains: clean, mode: "insensitive" } },
-            { industry: { contains: clean, mode: "insensitive" } },
+            { name: { contains: clean } },
+            { code: { contains: clean } },
+            { email: { contains: clean } },
+            { phone: { contains: clean } },
+            { industry: { contains: clean } },
           ],
         },
       ];
@@ -268,8 +267,8 @@ export class ClientService {
       throw new Error("Unauthorized: Client belongs to another organization");
     }
 
-    // Permission check for standard staff
-    if (!this.isExecutive(user) && user.roleCode !== "DEPARTMENT_HEAD" && user.employee && client.ownerId !== user.employee.id) {
+    // Permission check for standard staff & managers
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
       throw new Error("Access Denied: You do not have permission to view this client account");
     }
 
@@ -335,6 +334,10 @@ export class ClientService {
 
     if (existing) {
       throw new Error(`A client account with the name "${data.name}" already exists (${existing.code}).`);
+    }
+
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, orgId, "Client owner");
     }
 
     // Generate unique code
@@ -425,10 +428,34 @@ export class ClientService {
     const existing = await db.client.findUnique({ where: { id: clientId } });
     if (!existing) throw new Error("Client not found");
     if (existing.organizationId !== userOrgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, existing.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to modify this client");
+    }
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, userOrgId, "Client owner");
+    }
+
+    const updatePayload: any = {};
+    if (data.name !== undefined) updatePayload.name = data.name.trim();
+    if (data.industry !== undefined) updatePayload.industry = data.industry;
+    if (data.website !== undefined) updatePayload.website = data.website;
+    if (data.phone !== undefined) updatePayload.phone = data.phone;
+    if (data.email !== undefined) updatePayload.email = data.email;
+    if (data.address !== undefined) updatePayload.address = data.address;
+    if (data.city !== undefined) updatePayload.city = data.city;
+    if (data.state !== undefined) updatePayload.state = data.state;
+    if (data.country !== undefined) updatePayload.country = data.country;
+    if (data.postalCode !== undefined) updatePayload.postalCode = data.postalCode;
+    if (data.taxId !== undefined) updatePayload.taxId = data.taxId;
+    if (data.status !== undefined) updatePayload.status = data.status;
+    if (data.tier !== undefined) updatePayload.tier = data.tier;
+    if (data.ownerId !== undefined) updatePayload.ownerId = data.ownerId;
+    if (data.annualRevenue !== undefined) updatePayload.annualRevenue = data.annualRevenue;
+    if (data.notes !== undefined) updatePayload.notes = data.notes;
 
     const updated = await db.client.update({
       where: { id: clientId },
-      data,
+      data: updatePayload,
     });
 
     invalidateClientCache(userOrgId);
@@ -534,6 +561,9 @@ export class ClientService {
     const client = await db.client.findUnique({ where: { id: clientId } });
     if (!client) throw new Error("Client not found");
     if (client.organizationId !== userOrgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to add contacts to this client");
+    }
 
     // If marked as primary, demote existing primary contacts
     if (data.isPrimary) {
@@ -604,6 +634,9 @@ export class ClientService {
     if (existing.client.organizationId !== userOrgId) {
       throw new Error("Unauthorized");
     }
+    if (!(await canAccessCrmRecord(user, existing.client.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to modify this contact");
+    }
 
     if (data.isPrimary) {
       await db.contact.updateMany({
@@ -644,6 +677,9 @@ export class ClientService {
     if (existing.client.organizationId !== userOrgId) {
       throw new Error("Unauthorized");
     }
+    if (!(await canAccessCrmRecord(user, existing.client.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to delete this contact");
+    }
 
     await db.contact.delete({ where: { id: contactId } });
 
@@ -674,6 +710,12 @@ export class ClientService {
     const client = await db.client.findUnique({ where: { id: clientId } });
     if (!client) throw new Error("Client not found");
     if (client.organizationId !== userOrgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to log activity for this client");
+    }
+    if (data.opportunityId) {
+      await assertRecordInOrg(db.opportunity, data.opportunityId, userOrgId, "Opportunity");
+    }
 
     const activity = await db.crmActivity.create({
       data: {

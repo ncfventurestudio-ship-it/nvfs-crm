@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { CrossCompanyResourceService } from "@/services/cross-company-resource.service";
 
@@ -8,6 +9,15 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user || !user.employee) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
+    }
+
+    if (
+      !["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR", "COO", "CTO", "CFO", "CMO", "DEPARTMENT_HEAD", "MANAGER"].includes(
+        user.roleCode
+      ) &&
+      (user.roleLevel ?? 0) < 30
+    ) {
+      return errorResponse("Forbidden: Insufficient privileges to submit cross-company resource requests", "FORBIDDEN", 403);
     }
 
     const body = await req.json();
@@ -22,12 +32,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetOrgId =
+    const requestedOrgId =
       req.nextUrl.searchParams.get("organizationId") ||
       req.headers.get("x-company-id") ||
-      body.organizationId ||
-      user.activeCompany?.id ||
-      user.employee.organizationId;
+      body.organizationId;
+    const targetOrgId = resolveAuthorizedOrgId(user, requestedOrgId);
 
     const result = await CrossCompanyResourceService.createBorrowRequest(
       user,
@@ -45,6 +54,9 @@ export async function POST(req: NextRequest) {
 
     return successResponse(result, 201);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[POST Cross-Company Borrow Error]:", error);
     return errorResponse(
       error.message || "Failed to submit cross-company borrow request",

@@ -11,8 +11,11 @@ export interface SessionPayload {
   expiresAt: number;
 }
 
-const DEFAULT_DEV_SECRET = "nfvs-crm-cryptographic-session-signing-secret-key-32bytes-min!";
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+const globalForSecret = globalThis as unknown as {
+  __nfvsEphemeralDevSecret?: string;
+};
 
 // Pure JavaScript RFC 6234 SHA-256 implementation (Edge Runtime and Node.js compatible)
 const K = [
@@ -201,12 +204,10 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 
 function generateRandomHex(byteCount = 24): string {
   const bytes = new Uint8Array(byteCount);
-  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
+  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
     globalThis.crypto.getRandomValues(bytes);
   } else {
-    for (let i = 0; i < byteCount; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+    throw new Error("[SECURITY CRITICAL] Cryptographically secure RNG (crypto.getRandomValues) is unavailable.");
   }
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -215,21 +216,22 @@ function generateRandomHex(byteCount = 24): string {
 
 /**
  * Resolves the cryptographic secret used for HMAC-SHA256 signing.
- * In production, a secure environment variable is strictly required.
+ * In production, a secure environment variable (>= 32 characters) is strictly required.
  */
 export function getSessionSecret(): string {
-  const secret = process.env.SESSION_SECRET || process.env.AUTH_SECRET || process.env.JWT_SECRET;
-  if (secret && secret.length >= 32) {
+  const secret = (process.env.SESSION_SECRET || process.env.AUTH_SECRET || process.env.JWT_SECRET || "").trim();
+  if (secret.length >= 32) {
     return secret;
   }
   if (process.env.NODE_ENV === "production") {
-    if (!secret) {
-      throw new Error(
-        "[SECURITY CRITICAL] SESSION_SECRET environment variable is missing in production."
-      );
-    }
+    throw new Error(
+      "[SECURITY CRITICAL] SESSION_SECRET environment variable must be set and at least 32 characters in production."
+    );
   }
-  return secret || DEFAULT_DEV_SECRET;
+  if (!globalForSecret.__nfvsEphemeralDevSecret) {
+    globalForSecret.__nfvsEphemeralDevSecret = generateRandomHex(32);
+  }
+  return globalForSecret.__nfvsEphemeralDevSecret;
 }
 
 /**

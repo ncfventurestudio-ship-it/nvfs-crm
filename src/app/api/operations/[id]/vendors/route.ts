@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOperationsAuthorized } from "@/lib/auth";
 import { OperationService } from "@/services/operation.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -19,6 +19,9 @@ export async function POST(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isOperationsAuthorized(user, true)) {
+      return errorResponse("Forbidden: Operations write permission required", "FORBIDDEN", 403);
+    }
 
     const { id } = await context.params;
     const body = await req.json();
@@ -42,6 +45,9 @@ export async function DELETE(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isOperationsAuthorized(user, true)) {
+      return errorResponse("Forbidden: Operations write permission required", "FORBIDDEN", 403);
+    }
 
     const { id } = await context.params;
     const { searchParams } = new URL(req.url);

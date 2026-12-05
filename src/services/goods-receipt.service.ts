@@ -261,25 +261,28 @@ export class GoodsReceiptService {
         });
       }
 
-      // 2. Loop through received items:
+      // 2. Preload warehouse inventory items & current movement sequence once (eliminates 2N queries)
+      const uniqueProductIds = Array.from(new Set(itemsData.map((line) => line.productId)));
+      const [existingInvItems, baseMovementCount] = await Promise.all([
+        tx.inventoryItem.findMany({
+          where: {
+            warehouseId: warehouse.id,
+            productId: { in: uniqueProductIds },
+          },
+        }),
+        tx.stockMovement.count({ where: { organizationId: orgId } }),
+      ]);
+      const invBalanceMap = new Map(existingInvItems.map((item) => [item.productId, item.quantity]));
+      let movementSeqOffset = 0;
+
       // - Update InventoryItem balance ONLY by acceptedQuantity
       // - Generate StockMovement record for acceptedQuantity
       // - Update PurchaseOrderItem receivedQuantity
       for (const line of itemsData) {
         const accepted = Number(line.acceptedQuantity);
-
-        // Fetch current stock item in warehouse
-        const invItem = await tx.inventoryItem.findUnique({
-          where: {
-            productId_warehouseId: {
-              productId: line.productId,
-              warehouseId: warehouse.id,
-            },
-          },
-        });
-
-        const previousBalance = invItem ? invItem.quantity : 0.0;
+        const previousBalance = invBalanceMap.get(line.productId) ?? 0.0;
         const newBalance = previousBalance + accepted;
+        invBalanceMap.set(line.productId, newBalance);
 
         // Update inventory balance (only accepted goods increase stock!)
         if (accepted > 0) {
@@ -301,9 +304,8 @@ export class GoodsReceiptService {
             },
           });
 
-          // Immutable StockMovement ledger
-          const movementCount = await tx.stockMovement.count({ where: { organizationId: orgId } });
-          const movementNumber = `MOV-${new Date().getFullYear()}-${String(movementCount + 1).padStart(4, "0")}`;
+          movementSeqOffset += 1;
+          const movementNumber = `MOV-${new Date().getFullYear()}-${String(baseMovementCount + movementSeqOffset).padStart(4, "0")}`;
 
           await tx.stockMovement.create({
             data: {

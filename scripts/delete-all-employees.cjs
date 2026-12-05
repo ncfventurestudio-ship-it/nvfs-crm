@@ -2,6 +2,14 @@ const { PrismaClient } = require("@prisma/client");
 const db = new PrismaClient();
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ALLOW_DESTRUCTIVE_DB_SCRIPT !== "YES_DELETE_NON_PROD"
+  ) {
+    throw new Error(
+      "BLOCKED: delete-all-employees.cjs is destructive. Set NODE_ENV !== 'production' and ALLOW_DESTRUCTIVE_DB_SCRIPT=YES_DELETE_NON_PROD to run against a non-production database."
+    );
+  }
   console.log("=== Starting Full Employee Cleanup ===\n");
 
   // Step 1: Delete child/dependent records that have a required employeeId FK

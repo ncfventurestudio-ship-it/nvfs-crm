@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
 import { LeadService } from "@/services/lead.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -20,6 +20,9 @@ export async function POST(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json().catch(() => ({}));
     const parse = convertSchema.safeParse(body);

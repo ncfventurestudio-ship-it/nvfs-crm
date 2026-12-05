@@ -10,9 +10,21 @@ const prisma = new PrismaClient({
   },
 });
 
-const DEFAULT_PASSWORD = "Enterprise@2026";
+const DEFAULT_PASSWORD = process.env.SEED_DEFAULT_PASSWORD || "";
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ALLOW_DESTRUCTIVE_DB_SCRIPT !== "YES_DELETE_NON_PROD"
+  ) {
+    throw new Error(
+      "BLOCKED: reset-fresh-crm-personas.mjs purges all users & employees. Set NODE_ENV !== 'production' and ALLOW_DESTRUCTIVE_DB_SCRIPT=YES_DELETE_NON_PROD."
+    );
+  }
+  if (!DEFAULT_PASSWORD || DEFAULT_PASSWORD.length < 8) {
+    throw new Error("BLOCKED: Set SEED_DEFAULT_PASSWORD (min 8 chars) before running.");
+  }
+
   console.log("================================================================================");
   console.log("PURGING OLD ACCOUNTS & SEEDING PRISTINE CRM ARCHITECTURE PERSONAS");
   console.log("================================================================================\n");

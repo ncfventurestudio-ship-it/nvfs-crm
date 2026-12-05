@@ -25,7 +25,7 @@ export class TenantIsolationError extends Error {
 
 /**
  * Validates that an authenticated user's active company matches the requested resource's companyId.
- * Super Admin platform access is permitted. Cross-company access for regular users throws 403.
+ * Only SUPER_ADMIN has cross-company visibility; regular users must have an active company matching resourceCompanyId.
  */
 export function enforceCompanyIsolation(
   user: AuthenticatedUser | null | undefined,
@@ -35,24 +35,79 @@ export function enforceCompanyIsolation(
     throw new TenantIsolationError("Unauthenticated: Please log in to access this resource");
   }
 
-  // Super Admin can access all platform resources
-  if (user.roleCode === "SUPER_ADMIN" || user.dataScope === "GLOBAL") {
-    return true;
-  }
-
-  if (!resourceCompanyId) {
+  // Only SUPER_ADMIN has platform-wide cross-organization access
+  if (user.roleCode === "SUPER_ADMIN") {
     return true;
   }
 
   const activeCompanyId = user.activeCompany?.id || user.employee?.organizationId;
+  if (!activeCompanyId) {
+    throw new TenantIsolationError("Forbidden: No active organization context on session");
+  }
 
-  if (activeCompanyId && activeCompanyId !== resourceCompanyId) {
+  if (resourceCompanyId && activeCompanyId !== resourceCompanyId) {
     throw new TenantIsolationError(
       `Forbidden: Access denied. Resource belongs to organization '${resourceCompanyId}', but user is authenticated under '${activeCompanyId}'`
     );
   }
 
   return true;
+}
+
+/**
+ * Resolves and authorizes an organization ID, validating any client-requested override
+ * against the user's SUPER_ADMIN privilege or active company memberships.
+ */
+export function resolveAuthorizedOrgId(
+  user: AuthenticatedUser | null | undefined,
+  requestedOrgId?: string | null
+): string {
+  if (!user) {
+    throw new TenantIsolationError("Unauthenticated: Please log in to access this resource");
+  }
+
+  const activeOrgId = user.activeCompany?.id || user.employee?.organizationId;
+  const trimmedReq = typeof requestedOrgId === "string" ? requestedOrgId.trim() : "";
+
+  if (trimmedReq) {
+    if (user.roleCode === "SUPER_ADMIN") {
+      return trimmedReq;
+    }
+    const isAllowed =
+      trimmedReq === activeOrgId ||
+      trimmedReq === user.employee?.organizationId ||
+      user.memberships.some((m) => m.companyId === trimmedReq && m.status === "ACTIVE");
+    if (!isAllowed) {
+      throw new TenantIsolationError(
+        `Forbidden: Access denied for requested organization '${trimmedReq}'`
+      );
+    }
+    return trimmedReq;
+  }
+
+  if (!activeOrgId) {
+    throw new TenantIsolationError("Forbidden: No active organization context");
+  }
+  return activeOrgId;
+}
+
+/**
+ * Verifies that a referenced database record exists and belongs to the authorized organization.
+ */
+export async function assertRecordInOrg(
+  delegate: { findFirst: (args: any) => Promise<any> },
+  id: string | null | undefined,
+  organizationId: string,
+  label = "Record"
+): Promise<void> {
+  if (!id) return;
+  const found = await delegate.findFirst({
+    where: { id, organizationId },
+    select: { id: true },
+  });
+  if (!found) {
+    throw new TenantIsolationError(`${label} not found in the active organization`);
+  }
 }
 
 /**
@@ -239,9 +294,9 @@ export async function canAccessEmployeeData(
     return false;
   }
 
-  // Executive roles can access all employees in their company
+  // Executive / HR / Admin roles can access employees within their active company
   if (
-    actor.roleLevel >= 70 ||
+    actor.roleLevel >= 75 ||
     ["SUPER_ADMIN", "CHAIRPERSON", "CEO", "CFO", "COO", "HR", "ADMIN"].includes(actor.roleCode)
   ) {
     return true;

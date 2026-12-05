@@ -13,7 +13,20 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || undefined;
     const type = searchParams.get("type") || undefined;
-    const mineOnly = searchParams.get("mine") === "true";
+    const canViewAll = [
+      "SUPER_ADMIN",
+      "ADMIN",
+      "CEO",
+      "CHAIRPERSON",
+      "CFO",
+      "CTO",
+      "COO",
+      "CMO",
+      "HR",
+      "DEPARTMENT_HEAD",
+      "MANAGER",
+    ].includes(user.roleCode);
+    const mineOnly = canViewAll ? searchParams.get("mine") === "true" : true;
 
     const approvals = await ApprovalEngineService.list(user, {
       status,

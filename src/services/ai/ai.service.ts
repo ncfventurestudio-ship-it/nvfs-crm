@@ -1,4 +1,7 @@
 import { db } from "@/lib/db";
+import { isCrmAuthorized, isFinanceAuthorized, isOperationsAuthorized } from "@/lib/auth";
+import { hasPermission, PERMISSIONS } from "@/lib/rbac";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { AITools, AISourceRecord } from "./ai-tools";
 import { InternalIntelligenceEngine } from "./internal-engine";
@@ -206,7 +209,20 @@ export class AIService {
     recordId: string
   ): Promise<RecordSummaryPayload> {
     if (!user.employee) throw new Error("Authenticated employee profile required");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+
+    if (recordType === "CLIENT" && !isCrmAuthorized(user, false)) {
+      throw new Error("Forbidden: CRM access required to summarize clients");
+    }
+    if (recordType === "OPERATION" && !isOperationsAuthorized(user, false)) {
+      throw new Error("Forbidden: Operations access required to summarize operations");
+    }
+    if (recordType === "INVOICE" && !isFinanceAuthorized(user, false)) {
+      throw new Error("Forbidden: Finance access required to summarize invoices");
+    }
+    if (recordType === "CONTRACT" && !hasPermission(user.roleCode as any, PERMISSIONS.LEGAL_READ)) {
+      throw new Error("Forbidden: Legal access required to summarize contracts");
+    }
 
     let recordData: any = null;
 
@@ -242,7 +258,7 @@ export class AIService {
    */
   static async getExecutiveAdvice(user: AuthenticatedUser): Promise<AIAdvisorPayload> {
     if (!user.employee) throw new Error("Authenticated employee profile required");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const cacheKey = `${orgId}:${user.roleCode}`;
     const now = Date.now();
 

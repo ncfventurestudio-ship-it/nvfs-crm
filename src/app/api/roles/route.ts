@@ -1,15 +1,18 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, invalidateUserSessionCache } from "@/lib/auth";
 import { AuditService } from "@/services/audit.service";
-import { RbacService } from "@/services/rbac.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
-    if (!user) {
+    if (!user || !user.isActive) {
       return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    }
+
+    if (!["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR"].includes(user.roleCode)) {
+      return errorResponse("Forbidden: Insufficient privileges to inspect roles", "FORBIDDEN", 403);
     }
 
     const [roles, allPermissions] = await Promise.all([
@@ -68,6 +71,9 @@ export async function POST(req: NextRequest) {
         where: { roleId, permissionId },
       });
     }
+
+    // Invalidate cached permissions so changes take effect promptly
+    invalidateUserSessionCache();
 
     // Audit log
     await AuditService.logMutation({

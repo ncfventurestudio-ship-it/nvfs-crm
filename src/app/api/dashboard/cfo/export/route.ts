@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { ExecutiveDashboardService, ExecutiveDashboardFilters } from "@/services/executive-dashboard.service";
 import { errorResponse } from "@/lib/api-response";
+import { csvCell, CSV_SECURITY_HEADERS } from "@/lib/csv-safe";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +23,31 @@ export async function GET(req: NextRequest) {
 
     if (format === "csv") {
       const rows: string[] = [];
-      rows.push(`"CFO FINANCIAL COMMAND REPORT - ${data.organizationName.replace(/"/g, '""')}"`);
-      rows.push(`"As of: ${new Date(data.asOf).toLocaleString("en-IN")}"`);
+      rows.push(csvCell(`CFO FINANCIAL COMMAND REPORT - ${data.organizationName}`));
+      rows.push(csvCell(`As of: ${new Date(data.asOf).toLocaleString("en-IN")}`));
       rows.push("");
       rows.push('"--- FINANCIAL COMMAND KPIS ---"');
       rows.push('"Total Invoiced (INR)","Total Collected (INR)","Total Expenses (INR)","Net Profit (INR)","Accounts Receivable (INR)","Overdue Receivables (INR)","Accounts Payable (INR)"');
-      rows.push(`"${data.kpis.totalInvoiced}","${data.kpis.totalCollected}","${data.kpis.totalExpenses}","${data.kpis.netProfit}","${data.kpis.accountsReceivable}","${data.kpis.overdueReceivables}","${data.kpis.accountsPayable}"`);
+      rows.push([
+        csvCell(data.kpis.totalInvoiced),
+        csvCell(data.kpis.totalCollected),
+        csvCell(data.kpis.totalExpenses),
+        csvCell(data.kpis.netProfit),
+        csvCell(data.kpis.accountsReceivable),
+        csvCell(data.kpis.overdueReceivables),
+        csvCell(data.kpis.accountsPayable),
+      ].join(","));
       rows.push("");
       rows.push('"--- TOP OVERDUE DEBTORS ---"');
       rows.push('"Invoice Number","Client","Balance (INR)","Due Date","Days Overdue"');
       data.topDebtors.forEach((d) => {
-        rows.push(`"${d.invoiceNumber}","${d.client.replace(/"/g, '""')}","${d.balance}","${new Date(d.dueDate).toLocaleDateString("en-IN")}","${d.daysOverdue}"`);
+        rows.push([
+          csvCell(d.invoiceNumber),
+          csvCell(d.client),
+          csvCell(d.balance),
+          csvCell(new Date(d.dueDate).toLocaleDateString("en-IN")),
+          csvCell(d.daysOverdue),
+        ].join(","));
       });
 
       const csvContent = rows.join("\n");
@@ -43,6 +58,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${filename}"`,
+          ...CSV_SECURITY_HEADERS,
         },
       });
     }
@@ -53,6 +69,7 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        ...CSV_SECURITY_HEADERS,
       },
     });
   } catch (error: any) {

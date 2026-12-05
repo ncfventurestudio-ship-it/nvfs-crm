@@ -1,10 +1,8 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { PrismaClient } from "@prisma/client";
+import { RateLimiter } from "@/lib/rate-limiter";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
-
-const prisma = new PrismaClient();
 
 const candidateSubmissionSchema = z.object({
   orgCode: z.string().optional().default("NFVS"),
@@ -37,6 +35,16 @@ export async function POST(req: NextRequest) {
     const parse = candidateSubmissionSchema.safeParse(body);
     if (!parse.success) {
       return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
+
+    const ip = RateLimiter.extractClientIp(req.headers);
+    const rateCheck = await RateLimiter.checkPasswordResetLimitAsync(ip, parse.data.email);
+    if (rateCheck.limited) {
+      return errorResponse(
+        `Too many submissions. Please try again in ${rateCheck.retryAfterSeconds} seconds.`,
+        "RATE_LIMIT_EXCEEDED",
+        429
+      );
     }
 
     const {
@@ -75,7 +83,7 @@ export async function POST(req: NextRequest) {
           where: {
             OR: [
               { code: "NAREE" },
-              { name: { contains: "Naree Foundation", mode: "insensitive" } },
+              { name: { contains: "Naree Foundation" } },
             ],
           },
         });
@@ -84,7 +92,7 @@ export async function POST(req: NextRequest) {
           where: {
             OR: [
               { code: "NFVS" },
-              { name: { contains: "Venture Studio", mode: "insensitive" } },
+              { name: { contains: "Venture Studio" } },
             ],
           },
         });
@@ -123,73 +131,49 @@ export async function POST(req: NextRequest) {
     // Clean Aadhaar (preserve formatting or digits)
     const cleanAadhaar = aadhaarNumber ? aadhaarNumber.replace(/[^\d\s]/g, "").trim() : null;
 
-    // Check if an existing pending submission exists for this email
-    const existingSubmission = await prisma.preOnboardingSubmission.findFirst({
+    // Check if an existing pending submission exists for this email (reject unauthenticated overwrite)
+    const existingSubmission = await db.preOnboardingSubmission.findFirst({
       where: {
         email: normalizedEmail,
         status: "PENDING_REVIEW",
       },
     });
 
-    let submissionRecord;
     if (existingSubmission) {
-      // Update existing pending submission
-      submissionRecord = await prisma.preOnboardingSubmission.update({
-        where: { id: existingSubmission.id },
-        data: {
-          organizationId: org.id,
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          phone: phone?.trim() || null,
-          dateOfBirth: parsedDob,
-          aadhaarNumber: cleanAadhaar,
-          gender: gender || null,
-          maritalStatus: maritalStatus || null,
-          bloodGroup: bloodGroup || null,
-          currentAddress: currentAddress?.trim() || null,
-          permanentAddress: permanentAddress?.trim() || null,
-          city: city?.trim() || null,
-          state: state?.trim() || null,
-          postalCode: postalCode?.trim() || null,
-          country: country || "India",
-          emergencyContactName: emergencyContactName?.trim() || null,
-          emergencyContactPhone: emergencyContactPhone?.trim() || null,
-          emergencyContactRelation: emergencyContactRelation?.trim() || null,
-          highestDegree: highestDegree?.trim() || null,
-          institution: institution?.trim() || null,
-          notes: notes?.trim() || null,
-          updatedAt: new Date(),
-        },
-      });
-    } else {
-      submissionRecord = await prisma.preOnboardingSubmission.create({
-        data: {
-          organizationId: org.id,
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          email: normalizedEmail,
-          phone: phone?.trim() || null,
-          dateOfBirth: parsedDob,
-          aadhaarNumber: cleanAadhaar,
-          gender: gender || null,
-          maritalStatus: maritalStatus || null,
-          bloodGroup: bloodGroup || null,
-          currentAddress: currentAddress?.trim() || null,
-          permanentAddress: permanentAddress?.trim() || null,
-          city: city?.trim() || null,
-          state: state?.trim() || null,
-          postalCode: postalCode?.trim() || null,
-          country: country || "India",
-          emergencyContactName: emergencyContactName?.trim() || null,
-          emergencyContactPhone: emergencyContactPhone?.trim() || null,
-          emergencyContactRelation: emergencyContactRelation?.trim() || null,
-          highestDegree: highestDegree?.trim() || null,
-          institution: institution?.trim() || null,
-          notes: notes?.trim() || null,
-          status: "PENDING_REVIEW",
-        },
-      });
+      return errorResponse(
+        "A pending onboarding submission for this email already exists. Please contact HR if you need to update your information.",
+        "ALREADY_SUBMITTED",
+        409
+      );
     }
+
+    const submissionRecord = await db.preOnboardingSubmission.create({
+      data: {
+        organizationId: org.id,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: normalizedEmail,
+        phone: phone?.trim() || null,
+        dateOfBirth: parsedDob,
+        aadhaarNumber: cleanAadhaar,
+        gender: gender || null,
+        maritalStatus: maritalStatus || null,
+        bloodGroup: bloodGroup || null,
+        currentAddress: currentAddress?.trim() || null,
+        permanentAddress: permanentAddress?.trim() || null,
+        city: city?.trim() || null,
+        state: state?.trim() || null,
+        postalCode: postalCode?.trim() || null,
+        country: country || "India",
+        emergencyContactName: emergencyContactName?.trim() || null,
+        emergencyContactPhone: emergencyContactPhone?.trim() || null,
+        emergencyContactRelation: emergencyContactRelation?.trim() || null,
+        highestDegree: highestDegree?.trim() || null,
+        institution: institution?.trim() || null,
+        notes: notes?.trim() || null,
+        status: "PENDING_REVIEW",
+      },
+    });
 
     return successResponse(
       {

@@ -2,8 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { MessageSquare, Plus, Send } from "lucide-react";
-import { QuickMessageModal } from "../quick-message-modal";
+
+const QuickMessageModal = dynamic(
+  () => import("../quick-message-modal").then((m) => m.QuickMessageModal),
+  { ssr: false }
+);
 
 export function CommunicationHeaderWidget() {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -57,14 +62,16 @@ export function CommunicationHeaderWidget() {
         )}
       </Link>
 
-      {/* Quick Message Modal */}
-      <QuickMessageModal
-        isOpen={isQuickMsgOpen}
-        onClose={() => {
-          setIsQuickMsgOpen(false);
-          fetchUnreadCount();
-        }}
-      />
+      {/* Quick Message Modal (lazy-loaded on open) */}
+      {isQuickMsgOpen && (
+        <QuickMessageModal
+          isOpen={isQuickMsgOpen}
+          onClose={() => {
+            setIsQuickMsgOpen(false);
+            fetchUnreadCount();
+          }}
+        />
+      )}
     </div>
   );
 }

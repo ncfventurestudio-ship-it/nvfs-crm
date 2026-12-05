@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { isFinanceAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 import { EventBusService } from "./event-bus.service";
@@ -23,7 +25,7 @@ export class PaymentService {
    */
   static async getPayments(user: AuthenticatedUser, filters?: { invoiceId?: string; clientId?: string; status?: string }) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const where: any = { organizationId: orgId };
     if (filters?.invoiceId) where.invoiceId = filters.invoiceId;
@@ -46,7 +48,7 @@ export class PaymentService {
    */
   static async recordPayment(user: AuthenticatedUser, data: RecordPaymentInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (data.amount <= 0) {
       throw new Error("Payment amount must be greater than zero");
@@ -183,9 +185,9 @@ export class PaymentService {
    */
   static async reversePayment(paymentId: string, user: AuthenticatedUser, reason: string) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
-    if (!this.isExecutive(user) && !user.permissions.includes("payment.reverse")) {
+    if (!this.isExecutive(user) && !isFinanceAuthorized(user, true) && !user.permissions.includes("payment.reverse")) {
       throw new Error("Forbidden: You do not have permission to reverse payment transactions");
     }
 

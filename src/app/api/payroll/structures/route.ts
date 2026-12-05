@@ -24,7 +24,11 @@ export async function GET(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
-    const orgId = user.employee.organizationId;
+    if (!SalaryService.isPrivilegedPayrollUser(user)) {
+      return errorResponse("Forbidden: Restricted to payroll administrators", "FORBIDDEN", 403);
+    }
+
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const [components, structures] = await Promise.all([
       db.salaryComponent.findMany({
@@ -60,11 +64,22 @@ export async function POST(req: NextRequest) {
       return errorResponse("Forbidden: Restricted to payroll administrators", "FORBIDDEN", 403);
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
     const body = await req.json();
     const parse = createStructureSchema.safeParse(body);
     if (!parse.success) {
       return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
+
+    const componentIds = [...new Set(parse.data.items.map((i) => i.componentId))];
+    if (componentIds.length > 0) {
+      const validComponents = await db.salaryComponent.findMany({
+        where: { id: { in: componentIds }, organizationId: orgId },
+        select: { id: true },
+      });
+      if (validComponents.length !== componentIds.length) {
+        return errorResponse("Forbidden: One or more salary components do not belong to your organization", "FORBIDDEN", 403);
+      }
     }
 
     const structure = await db.salaryStructure.create({

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { hasPermission, PERMISSIONS } from "@/lib/rbac";
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
       return errorResponse("Forbidden", "FORBIDDEN", 403);
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || undefined;
     const priority = searchParams.get("priority") || undefined;
@@ -71,7 +72,12 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const validated = createDeadlineSchema.parse(body);
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+
+    if (validated.contractId) await assertRecordInOrg(db.legalContract, validated.contractId, orgId, "Contract");
+    if (validated.caseId) await assertRecordInOrg(db.legalCase, validated.caseId, orgId, "Legal case");
+    if (validated.complianceId) await assertRecordInOrg(db.legalCompliance, validated.complianceId, orgId, "Compliance item");
+    if (validated.ownerId) await assertRecordInOrg(db.employee, validated.ownerId, orgId, "Deadline owner");
 
     const deadline = await db.legalDeadline.create({
       data: {
@@ -115,11 +121,15 @@ export async function PATCH(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
+    if (!hasPermission(user.roleCode as any, PERMISSIONS.LEGAL_WRITE) && !hasPermission(user.roleCode as any, PERMISSIONS.LEGAL_UPDATE)) {
+      return errorResponse("Forbidden: Insufficient permissions to update legal deadlines", "FORBIDDEN", 403);
+    }
+
     const body = await req.json();
     const { id, status, dueDate, notes } = body;
     if (!id) return errorResponse("Deadline ID is required", "BAD_REQUEST", 400);
 
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const existing = await db.legalDeadline.findFirst({
       where: { id, organizationId: orgId },
     });

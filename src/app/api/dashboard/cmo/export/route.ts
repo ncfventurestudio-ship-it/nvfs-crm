@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { ExecutiveDashboardService, ExecutiveDashboardFilters } from "@/services/executive-dashboard.service";
 import { errorResponse } from "@/lib/api-response";
+import { csvCell, CSV_SECURITY_HEADERS } from "@/lib/csv-safe";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +23,25 @@ export async function GET(req: NextRequest) {
 
     if (format === "csv") {
       const rows: string[] = [];
-      rows.push(`"CMO COMMERCIAL & GROWTH REPORT - ${data.organizationName.replace(/"/g, '""')}"`);
-      rows.push(`"As of: ${new Date(data.asOf).toLocaleString("en-IN")}"`);
+      rows.push(csvCell(`CMO COMMERCIAL & GROWTH REPORT - ${data.organizationName}`));
+      rows.push(csvCell(`As of: ${new Date(data.asOf).toLocaleString("en-IN")}`));
       rows.push("");
       rows.push('"--- COMMERCIAL KPIS ---"');
       rows.push('"Total Leads","New Leads","Qualified Leads","Converted","Conversion Rate","Pipeline Value (INR)","Won Revenue (INR)"');
-      rows.push(`"${data.kpis.totalLeads}","${data.kpis.newLeads}","${data.kpis.qualifiedLeads}","${data.kpis.convertedLeads}","${data.kpis.conversionRate}%","${data.kpis.openPipelineValue}","${data.kpis.wonRevenue}"`);
+      rows.push([
+        csvCell(data.kpis.totalLeads),
+        csvCell(data.kpis.newLeads),
+        csvCell(data.kpis.qualifiedLeads),
+        csvCell(data.kpis.convertedLeads),
+        csvCell(`${data.kpis.conversionRate}%`),
+        csvCell(data.kpis.openPipelineValue),
+        csvCell(data.kpis.wonRevenue),
+      ].join(","));
       rows.push("");
       rows.push('"--- TOP CLIENT ACCOUNTS ---"');
       rows.push('"Client","Tier","Paid Revenue (INR)","Open Pipeline (INR)"');
       data.topClients.forEach((c) => {
-        rows.push(`"${c.name.replace(/"/g, '""')}","${c.tier}","${c.paidRevenue}","${c.pipeline}"`);
+        rows.push([csvCell(c.name), csvCell(c.tier), csvCell(c.paidRevenue), csvCell(c.pipeline)].join(","));
       });
 
       const csvContent = rows.join("\n");
@@ -43,6 +52,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${filename}"`,
+          ...CSV_SECURITY_HEADERS,
         },
       });
     }
@@ -53,6 +63,7 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        ...CSV_SECURITY_HEADERS,
       },
     });
   } catch (error: any) {

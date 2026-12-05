@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized } from "@/lib/auth";
 import { PayrollFinanceService } from "@/services/payroll-finance.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -11,6 +11,9 @@ export async function POST(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
 
     const transaction = await PayrollFinanceService.postPayrollToLedger(id, user);
     return successResponse(transaction, 201);

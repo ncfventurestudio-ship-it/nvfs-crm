@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
 import { CrmDocumentService } from "@/services/crm-document.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -23,6 +23,9 @@ export async function GET(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, false)) {
+      return errorResponse("Forbidden: CRM access required", "FORBIDDEN", 403);
+    }
 
     const documents = await CrmDocumentService.getDocuments(user, id);
     return successResponse(documents);
@@ -40,6 +43,9 @@ export async function POST(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json();
     const parse = createDocumentSchema.safeParse(body);
@@ -59,16 +65,23 @@ export async function POST(
   }
 }
 
-export async function DELETE(req: NextRequest) {
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
+    const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const { searchParams } = new URL(req.url);
     const activityId = searchParams.get("activityId");
     if (!activityId) return errorResponse("activityId parameter is required", "VALIDATION_ERROR", 400);
 
-    const result = await CrmDocumentService.deleteDocument(activityId, user);
+    const result = await CrmDocumentService.deleteDocument(activityId, user, id);
     return successResponse(result);
   } catch (error: any) {
     console.error("[Client Document Delete Error]:", error);

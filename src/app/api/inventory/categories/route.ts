@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isInventoryAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { CategoryService } from "@/services/category.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -7,14 +8,18 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, false)) {
+      return errorResponse("Forbidden: Inventory access required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type") || undefined;
     const tree = searchParams.get("tree") === "true";
 
     const data = tree
-      ? await CategoryService.getCategoryTree(user.employee.organizationId)
-      : await CategoryService.getCategories(user.employee.organizationId, type);
+      ? await CategoryService.getCategoryTree(orgId)
+      : await CategoryService.getCategories(orgId, type);
 
     return successResponse(data);
   } catch (error: any) {
@@ -27,6 +32,9 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, true)) {
+      return errorResponse("Forbidden: Inventory write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json();
     if (!body.code || !body.name) {

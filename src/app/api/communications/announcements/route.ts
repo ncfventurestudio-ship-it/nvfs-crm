@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertRecordInOrg } from "@/lib/scope-guard";
+import { db } from "@/lib/db";
 import { AnnouncementService } from "@/services/announcement.service";
 import { CommunicationService } from "@/services/communication.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
@@ -86,6 +88,10 @@ export async function POST(req: NextRequest) {
     }
 
     const { title, content, priority, audience, departmentId, targetRoles, expiresAt, attachments } = validated.data;
+
+    if (departmentId) {
+      await assertRecordInOrg(db.department, departmentId, emp.organizationId, "Department");
+    }
 
     const announcement = await AnnouncementService.createAnnouncement({
       organizationId: emp.organizationId,

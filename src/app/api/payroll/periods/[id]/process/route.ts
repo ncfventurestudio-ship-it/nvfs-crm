@@ -21,18 +21,22 @@ export async function POST(
     let paymentReference: string | undefined = undefined;
     try {
       const body = await req.json();
-      paymentReference = body.paymentReference;
+      paymentReference = typeof body?.paymentReference === "string" ? body.paymentReference : undefined;
     } catch {}
 
+    const actorOrgId = user.activeCompany?.id || user.employee.organizationId;
     const result = await PayrollService.processPeriod(
       id,
       user.id,
-      paymentReference || `ACH-${Date.now()}`
+      paymentReference || `ACH-${Date.now()}`,
+      actorOrgId,
+      user.roleCode === "SUPER_ADMIN"
     );
 
     return successResponse(result);
   } catch (error: any) {
     console.error("[Payroll Process Error]:", error);
-    return errorResponse(error.message || "Failed to process payroll disbursement", "BAD_REQUEST", 400);
+    const status = error.message?.includes("Access Denied") ? 403 : 400;
+    return errorResponse(error.message || "Failed to process payroll disbursement", status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
   }
 }

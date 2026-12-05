@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { hashPassword, generateSecureTemporaryPassword } from "@/lib/auth";
+import { hashPassword, generateSecureTemporaryPassword, SessionManager, invalidateUserSessionCache } from "@/lib/auth";
 import { AuditService } from "@/services/audit.service";
 import { NotificationService } from "@/services/notification.service";
 import { EmployeeStore, StoredEmployee } from "@/lib/employee-store";
@@ -340,7 +340,25 @@ export class EmployeeOnboardingService {
   /**
    * Updates employee profile details and synchronizes status & completion score
    */
-  static async updateEmployeeProfile(employeeId: string, payload: any, actorUserId?: string) {
+  static async updateEmployeeProfile(
+    employeeId: string,
+    payload: any,
+    actorUserId?: string,
+    options?: { allowPrivilegedAccountChanges?: boolean; actorRoleCode?: string }
+  ) {
+    const allowPrivileged = options?.allowPrivilegedAccountChanges === true;
+    const actorRoleCode = options?.actorRoleCode || "";
+    const isActorSuperAdmin = actorRoleCode === "SUPER_ADMIN";
+
+    const sanitizeSafeUrl = (val: unknown): string | null | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null || val === "") return null;
+      if (typeof val !== "string") return undefined;
+      const trimmed = val.trim();
+      if (!trimmed) return null;
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      return undefined;
+    };
     const {
       // 1. Personal Information
       dateOfBirth,
@@ -430,13 +448,19 @@ export class EmployeeOnboardingService {
     try {
       currentEmp = await db.employee.findUnique({
         where: { id: employeeId },
-        include: { user: true },
+        include: { user: { include: { role: true } } },
       });
     } catch (e: any) {
       console.warn(`[updateEmployeeProfile] DB lookup failed (${e.message})`);
     }
 
     if (!currentEmp) {
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (!isIsolatedDevAllowed) {
+        throw new Error("Employee record not found");
+      }
       return this.updateOfflineEmployeeProfile(employeeId, payload);
     }
 
@@ -448,33 +472,70 @@ export class EmployeeOnboardingService {
     if (lastName !== undefined && typeof lastName === "string" && lastName.trim()) {
       employeeUpdateData.lastName = lastName.trim();
     }
-    if (email !== undefined && typeof email === "string" && email.trim()) {
-      const cleanEmail = email.trim().toLowerCase();
-      if (cleanEmail !== currentEmp.email) {
-        const dup = await db.employee.findFirst({
-          where: { email: cleanEmail, NOT: { id: employeeId } },
-        });
-        if (dup) {
-          throw new Error(`Email [${cleanEmail}] is already assigned to another employee (${dup.firstName} ${dup.lastName})`);
-        }
-        employeeUpdateData.email = cleanEmail;
-      }
-    }
     if (phone !== undefined) employeeUpdateData.phone = phone;
-    if (designation !== undefined && typeof designation === "string" && designation.trim()) {
-      employeeUpdateData.designation = designation.trim();
-    }
-    if (departmentId !== undefined) employeeUpdateData.departmentId = departmentId || null;
-    if (teamId !== undefined) employeeUpdateData.teamId = teamId || null;
-    if (managerId !== undefined) employeeUpdateData.managerId = managerId || null;
-    if (employmentType !== undefined) employeeUpdateData.employmentType = employmentType;
     if (workMode !== undefined) employeeUpdateData.workMode = workMode;
     if (location !== undefined) employeeUpdateData.location = location;
-    if (hireDate !== undefined && hireDate) employeeUpdateData.hireDate = new Date(hireDate);
     if (emergencyContact !== undefined) {
       employeeUpdateData.emergencyContact = emergencyContact;
     } else if (primaryContactName !== undefined) {
       employeeUpdateData.emergencyContact = primaryContactName;
+    }
+
+    // Privileged employment & account fields require explicit administrative authorization
+    if (allowPrivileged) {
+      if (email !== undefined && typeof email === "string" && email.trim()) {
+        const cleanEmail = email.trim().toLowerCase();
+        if (cleanEmail !== currentEmp.email) {
+          const dup = await db.employee.findFirst({
+            where: { email: cleanEmail, NOT: { id: employeeId } },
+          });
+          if (dup) {
+            throw new Error(`Email [${cleanEmail}] is already assigned to another employee (${dup.firstName} ${dup.lastName})`);
+          }
+          employeeUpdateData.email = cleanEmail;
+        }
+      }
+      if (designation !== undefined && typeof designation === "string" && designation.trim()) {
+        employeeUpdateData.designation = designation.trim();
+      }
+      if (departmentId !== undefined) {
+        if (departmentId) {
+          const dept = await db.department.findFirst({
+            where: { id: departmentId, organizationId: currentEmp.organizationId },
+            select: { id: true },
+          });
+          if (!dept) throw new Error("FORBIDDEN: Invalid department for organization");
+          employeeUpdateData.departmentId = dept.id;
+        } else {
+          employeeUpdateData.departmentId = null;
+        }
+      }
+      if (teamId !== undefined) {
+        if (teamId) {
+          const team = await db.team.findFirst({
+            where: { id: teamId, organizationId: currentEmp.organizationId },
+            select: { id: true },
+          });
+          if (!team) throw new Error("FORBIDDEN: Invalid team for organization");
+          employeeUpdateData.teamId = team.id;
+        } else {
+          employeeUpdateData.teamId = null;
+        }
+      }
+      if (managerId !== undefined) {
+        if (managerId) {
+          const mgr = await db.employee.findFirst({
+            where: { id: managerId, organizationId: currentEmp.organizationId },
+            select: { id: true },
+          });
+          if (!mgr) throw new Error("FORBIDDEN: Invalid manager for organization");
+          employeeUpdateData.managerId = mgr.id;
+        } else {
+          employeeUpdateData.managerId = null;
+        }
+      }
+      if (employmentType !== undefined) employeeUpdateData.employmentType = employmentType;
+      if (hireDate !== undefined && hireDate) employeeUpdateData.hireDate = new Date(hireDate);
     }
 
     if (Object.keys(employeeUpdateData).length > 0) {
@@ -484,11 +545,16 @@ export class EmployeeOnboardingService {
       });
     }
 
-    // Synchronize linked User account (Email, Role, Password, Active state)
+    // Synchronize linked User account ONLY when privileged admin authorization is granted
     const effectiveEmail = employeeUpdateData.email || currentEmp.email;
-    const pwd = (newPassword || loginPassword || "").trim();
+    const pwd = allowPrivileged ? (newPassword || loginPassword || "").trim() : "";
 
-    if (currentEmp.userId) {
+    if (allowPrivileged && currentEmp.userId) {
+      const targetUserRoleCode = currentEmp.user?.role?.code;
+      if (targetUserRoleCode === "SUPER_ADMIN" && !isActorSuperAdmin) {
+        throw new Error("FORBIDDEN: Only Super Administrators can modify Super Administrator accounts");
+      }
+
       const userUpdateData: any = {};
       if (employeeUpdateData.email) {
         const dupUser = await db.user.findFirst({
@@ -498,21 +564,28 @@ export class EmployeeOnboardingService {
           userUpdateData.email = employeeUpdateData.email;
         }
       }
+      let shouldRevokeSessions = false;
       if (roleCode && typeof roleCode === "string") {
+        if (roleCode === "SUPER_ADMIN" && !isActorSuperAdmin) {
+          throw new Error("FORBIDDEN: Only Super Administrators can assign the Super Administrator role");
+        }
         const targetRole = await db.role.findUnique({ where: { code: roleCode } });
         if (targetRole) {
           userUpdateData.roleId = targetRole.id;
+          shouldRevokeSessions = true;
           await db.userCompanyMembership.updateMany({
             where: { userId: currentEmp.userId, organizationId: currentEmp.organizationId },
             data: { roleId: targetRole.id },
           }).catch(() => {});
         }
       }
-      if (pwd.length >= 6) {
+      if (pwd.length >= 8) {
         userUpdateData.passwordHash = await hashPassword(pwd);
+        shouldRevokeSessions = true;
       }
       if (isUserActive !== undefined) {
         userUpdateData.isActive = Boolean(isUserActive);
+        if (!userUpdateData.isActive) shouldRevokeSessions = true;
       }
 
       if (Object.keys(userUpdateData).length > 0) {
@@ -520,17 +593,24 @@ export class EmployeeOnboardingService {
           where: { id: currentEmp.userId },
           data: userUpdateData,
         });
+        if (shouldRevokeSessions) {
+          invalidateUserSessionCache(currentEmp.userId);
+          await SessionManager.revokeAllUserSessions(currentEmp.userId).catch(() => {});
+        }
       }
-    } else if (createSystemAccount || pwd.length >= 6) {
+    } else if (allowPrivileged && (createSystemAccount || pwd.length >= 8)) {
       // Create user account if employee currently doesn't have one
       const targetRoleCode = roleCode || "EMPLOYEE";
+      if (targetRoleCode === "SUPER_ADMIN" && !isActorSuperAdmin) {
+        throw new Error("FORBIDDEN: Only Super Administrators can assign the Super Administrator role");
+      }
       let role = await db.role.findUnique({ where: { code: targetRoleCode } });
       if (!role) role = await db.role.findUnique({ where: { code: "EMPLOYEE" } });
 
       if (role && effectiveEmail) {
         const existingUser = await db.user.findUnique({ where: { email: effectiveEmail } });
         if (!existingUser) {
-          const rawPassword = pwd.length >= 6 ? pwd : generateSecureTemporaryPassword();
+          const rawPassword = pwd.length >= 8 ? pwd : generateSecureTemporaryPassword();
           const passwordHash = await hashPassword(rawPassword);
           const createdUser = await db.user.create({
             data: {
@@ -613,8 +693,8 @@ export class EmployeeOnboardingService {
       previousDesignation: previousDesignation ?? undefined,
       totalExperienceYears: totalExperienceYears !== undefined ? Number(totalExperienceYears) : undefined,
       skills: Array.isArray(skills) ? skills.join(", ") : skills,
-      linkedinUrl: linkedinUrl ?? undefined,
-      portfolioUrl: portfolioUrl ?? undefined,
+      linkedinUrl: sanitizeSafeUrl(linkedinUrl),
+      portfolioUrl: sanitizeSafeUrl(portfolioUrl),
     };
 
     // Clean undefined keys

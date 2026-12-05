@@ -56,7 +56,12 @@ export class RbacService {
    * - Manager: Subordinates reporting directly or indirectly to them.
    * - Employee: Self + colleagues.
    */
-  static async getSubordinateIds(managerEmployeeId: string): Promise<string[]> {
+  static async getSubordinateIds(
+    managerEmployeeId: string,
+    visited: Set<string> = new Set()
+  ): Promise<string[]> {
+    if (visited.has(managerEmployeeId)) return [];
+    visited.add(managerEmployeeId);
     try {
       const directReports = await db.employee.findMany({
         where: { managerId: managerEmployeeId },
@@ -65,7 +70,7 @@ export class RbacService {
 
       let ids = directReports.map((r) => r.id);
       for (const report of directReports) {
-        const nested = await this.getSubordinateIds(report.id);
+        const nested = await this.getSubordinateIds(report.id, visited);
         ids = ids.concat(nested);
       }
       return ids;
@@ -76,80 +81,76 @@ export class RbacService {
 
   /**
    * Evaluates if a user can view or manage a target employee.
+   * Strictly enforces same-organization isolation (except SUPER_ADMIN) and fails closed.
    */
   static async canAccessEmployee(
     actor: AuthenticatedUser,
     targetEmployeeId: string
   ): Promise<boolean> {
-    // Super Admin, Chairperson, CEO, HR, ADMIN, COO have company-wide access
-    if (["SUPER_ADMIN", "CHAIRPERSON", "CEO", "ADMIN", "HR", "COO"].includes(actor.roleCode) || (actor.roleLevel ?? 0) >= 70) {
-      return true;
+    if (!actor || !actor.isActive || !targetEmployeeId) {
+      return false;
     }
 
-    // Access to self
+    // Access to own profile is always allowed
     if (actor.employee && actor.employee.id === targetEmployeeId) {
       return true;
     }
 
-    let target: any = null;
+    const isSuperAdmin = actor.roleCode === "SUPER_ADMIN";
+    const actorOrgId = actor.activeCompany?.id || actor.employee?.organizationId;
+
+    if (!isSuperAdmin && !actorOrgId) {
+      return false;
+    }
+
+    let target: { id: string; organizationId?: string; departmentId?: string | null; managerId?: string | null } | null = null;
     try {
       target = await db.employee.findUnique({
         where: { id: targetEmployeeId },
-        select: { id: true, departmentId: true, managerId: true },
+        select: { id: true, organizationId: true, departmentId: true, managerId: true },
       });
     } catch {
-      target =
-        EmployeeStore.getById(targetEmployeeId) ||
-        EmployeeStore.findByEmailOrNumber(targetEmployeeId) ||
-        getOfflinePersonaEmployee(targetEmployeeId);
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (isIsolatedDevAllowed) {
+        target =
+          EmployeeStore.getById(targetEmployeeId) ||
+          EmployeeStore.findByEmailOrNumber(targetEmployeeId) ||
+          getOfflinePersonaEmployee(targetEmployeeId);
+      }
     }
-    if (!target) return false;
 
-    // Direct departmental match (Department Heads, CXOs, or colleagues of that department)
-    if (actor.employee?.departmentId && actor.employee.departmentId === target.departmentId) {
+    if (!target) {
+      return false;
+    }
+
+    // Strict multi-company boundary: non-SUPER_ADMIN cannot cross organizationId
+    if (!isSuperAdmin && target.organizationId && target.organizationId !== actorOrgId) {
+      return false;
+    }
+
+    // Super Admin or active-company HR / Admin / Executive leadership
+    if (
+      isSuperAdmin ||
+      ["CHAIRPERSON", "CEO", "ADMIN", "HR", "COO", "CFO"].includes(actor.roleCode) ||
+      (actor.roleLevel ?? 0) >= 75
+    ) {
       return true;
     }
 
-    // Department Head access
+    // Department Head access within their own department & organization
     if (actor.roleCode === "DEPARTMENT_HEAD") {
-      return actor.employee?.departmentId === target.departmentId;
+      return Boolean(actor.employee?.departmentId && actor.employee.departmentId === target.departmentId);
     }
 
-    // Manager access (must be in reporting tree)
-    if (actor.roleCode === "MANAGER" && actor.employee) {
+    // Manager / Team Lead access (must be in reporting tree)
+    if ((actor.roleCode === "MANAGER" || actor.roleCode === "TEAM_LEAD") && actor.employee) {
       const subordinateIds = await this.getSubordinateIds(actor.employee.id);
       return subordinateIds.includes(targetEmployeeId);
     }
 
-    // CXO Departmental scopes
-    try {
-      if (actor.roleCode === "CTO" || actor.roleCode === "CIO") {
-        const depts = await db.department.findMany({ where: { code: { in: ["ENG", "SW", "INTL"] } } });
-        const deptIds = depts.map((d) => d.id);
-        return deptIds.includes(target.departmentId || "") || target.id === actor.employee?.id;
-      }
-
-      if (actor.roleCode === "CFO") {
-        const finDept = await db.department.findFirst({ where: { code: "FIN" } });
-        return target.departmentId === finDept?.id || target.id === actor.employee?.id;
-      }
-
-      if (actor.roleCode === "CMO") {
-        const crmDept = await db.department.findFirst({ where: { code: { in: ["CRM", "MKT"] } } });
-        return target.departmentId === crmDept?.id || target.id === actor.employee?.id;
-      }
-
-      if (actor.roleCode === "COO") {
-        const opsDept = await db.department.findFirst({ where: { code: "OPS" } });
-        return target.departmentId === opsDept?.id || target.id === actor.employee?.id;
-      }
-    } catch {
-      // Offline fallback: allow access for leadership
-      return true;
-    }
-
-    // Individual Employee: can view directory details
-    return true;
+    return false;
   }
 
   /**

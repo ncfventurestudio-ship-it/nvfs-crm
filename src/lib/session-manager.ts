@@ -1,4 +1,5 @@
 import { isSessionRevoked, revokeSession as revokeInMemorySession, revokeUserSessions as revokeInMemoryUserSessions } from "./session-revocation";
+import { getSessionSecret } from "./session-token";
 
 async function getPrismaDb() {
   if (typeof process !== "undefined" && process.env.NEXT_RUNTIME === "edge") {
@@ -27,10 +28,19 @@ export interface SessionData {
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days absolute expiry
 const IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours idle expiry
-const CACHE_TTL_MS = 30 * 1000; // 30 seconds memory cache
+const CACHE_TTL_MS = 10 * 1000; // 10 seconds short-lived cache for rapid parallel RSC/API hits
+const MAX_SESSION_CACHE_ENTRIES = 5000;
 
-// In-memory fast cache for high-frequency requests & Edge-safe lookup
+// Short-lived cache for DB-verified sessions
 const sessionMemoryCache = new Map<string, { session: SessionData; cachedAt: number }>();
+
+function cacheVerifiedSession(tokenHash: string, session: SessionData, now: number) {
+  if (sessionMemoryCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+    const oldestKey = sessionMemoryCache.keys().next().value;
+    if (oldestKey) sessionMemoryCache.delete(oldestKey);
+  }
+  sessionMemoryCache.set(tokenHash, { session, cachedAt: now });
+}
 
 // Pure JS SHA-256 for token hashing (zero Node-crypto dependency for Edge safety)
 const K = [
@@ -126,7 +136,7 @@ function encodeOpaqueToken(payload: {
   createdAt: number;
   expiresAt: number;
 }): string {
-  const secret = process.env.SESSION_SECRET || "nfvs-crm-cryptographic-session-signing-secret-key-32bytes-min!";
+  const secret = getSessionSecret();
   const jsonStr = JSON.stringify(payload);
   const salt = generateRandomHex(16);
   const encKey = sha256Hex(`${secret}:${salt}`);
@@ -143,8 +153,13 @@ function encodeOpaqueToken(payload: {
 
 function decodeOpaqueToken(rawToken: string): SessionData | null {
   if (!rawToken || !rawToken.startsWith("sess_")) return null;
-  const secret = process.env.SESSION_SECRET || "nfvs-crm-cryptographic-session-signing-secret-key-32bytes-min!";
-  
+  let secret: string;
+  try {
+    secret = getSessionSecret();
+  } catch {
+    return null;
+  }
+
   let salt: string;
   let payloadB64: string;
   let sig: string;
@@ -157,16 +172,7 @@ function decodeOpaqueToken(rawToken: string): SessionData | null {
     [salt, payloadB64, sig] = dotParts;
     dataToSign = `sess_${salt}.${payloadB64}`;
   } else {
-    // Fallback parser for legacy underscore tokens
-    const firstUnderscore = rawToken.indexOf("_");
-    const lastUnderscore = rawToken.lastIndexOf("_");
-    if (firstUnderscore === -1 || lastUnderscore === -1 || firstUnderscore === lastUnderscore) return null;
-    const secondUnderscore = rawToken.indexOf("_", firstUnderscore + 1);
-    if (secondUnderscore === -1 || secondUnderscore === lastUnderscore) return null;
-    salt = rawToken.substring(firstUnderscore + 1, secondUnderscore);
-    payloadB64 = rawToken.substring(secondUnderscore + 1, lastUnderscore);
-    sig = rawToken.substring(lastUnderscore + 1);
-    dataToSign = `sess_${salt}_${payloadB64}`;
+    return null;
   }
 
   if (!salt || !payloadB64 || !sig) return null;
@@ -202,10 +208,10 @@ function decodeOpaqueToken(rawToken: string): SessionData | null {
 
 function generateRandomHex(byteCount = 16): string {
   const bytes = new Uint8Array(byteCount);
-  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
+  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
     globalThis.crypto.getRandomValues(bytes);
   } else {
-    for (let i = 0; i < byteCount; i++) bytes[i] = Math.floor(Math.random() * 256);
+    throw new Error("[SECURITY CRITICAL] Cryptographically secure RNG (crypto.getRandomValues) is unavailable.");
   }
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -254,10 +260,12 @@ export class SessionManager {
       revokedAt: null,
     };
 
-    // Cache immediately in memory
-    sessionMemoryCache.set(tokenHash, { session: sessionData, cachedAt: now });
+    // Persist to authoritative database session store
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 
-    // Persist to database if available and online (with 200ms timeout so offline DB never hangs)
+    let persisted = false;
     try {
       const { isDbCircuitOpen, recordDbFailure } = await import("@/lib/db");
       if (!isDbCircuitOpen()) {
@@ -274,14 +282,12 @@ export class SessionManager {
               lastActiveAt: new Date(now),
             },
           });
-          const dbTimeoutMs =
-            process.env.NODE_ENV === "production" && process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
-              ? 15000
-              : 200;
+          const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
           await Promise.race([
             insertPromise,
             new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), dbTimeoutMs)),
           ]);
+          persisted = true;
         }
       }
     } catch (err: any) {
@@ -291,14 +297,37 @@ export class SessionManager {
       } catch {}
     }
 
+    if (!persisted && !isIsolatedDevAllowed) {
+      const err = new Error("Unable to persist session in database");
+      (err as any).code = "DATABASE_UNAVAILABLE";
+      throw err;
+    }
+
+    cacheVerifiedSession(tokenHash, sessionData, now);
     return rawToken;
   }
 
   /**
-   * Validates a raw opaque session token against the database and server-side revocation registry.
+   * Edge-safe cryptographic format/signature verification for Middleware pre-screening.
+   * Authoritative DB lookup always occurs in Node.js routes and Server Components.
+   */
+  static verifyEdgeToken(rawToken: string | null | undefined): SessionData | null {
+    if (!rawToken || typeof rawToken !== "string" || !rawToken.startsWith("sess_")) {
+      return null;
+    }
+    const decoded = decodeOpaqueToken(rawToken);
+    if (!decoded) return null;
+    const now = Date.now();
+    if (now > decoded.expiresAt) return null;
+    if (isSessionRevoked(decoded.sessionId, decoded.userId, decoded.createdAt)) return null;
+    return decoded;
+  }
+
+  /**
+   * Validates a raw opaque session token against the authoritative database and revocation registry.
    * Enforces:
-   * 1. Cryptographic token format check.
-   * 2. Hash match against authoritative session store.
+   * 1. Cryptographic token format & HMAC signature check.
+   * 2. Authoritative database session lookup (never accepts unbacked client tokens in prod/test).
    * 3. Revocation status check.
    * 4. Absolute expiration check (7 days).
    * 5. Idle expiration check (2 hours inactivity).
@@ -308,35 +337,41 @@ export class SessionManager {
       return null;
     }
 
+    const decoded = decodeOpaqueToken(rawToken);
+    if (!decoded) {
+      return null;
+    }
+
+    if (typeof process !== "undefined" && process.env.NEXT_RUNTIME === "edge") {
+      return this.verifyEdgeToken(rawToken);
+    }
+
     const tokenHash = this.hashToken(rawToken);
     const now = Date.now();
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 
-    // 1. Check in-memory cache
+    // 1. Check short-lived cache (only holds DB-verified sessions)
     const cached = sessionMemoryCache.get(tokenHash);
     let session: SessionData | null = null;
 
     if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
       session = cached.session;
     } else {
-      // 2. Decode self-contained opaque token (works in middleware & edge runtime without DB)
-      session = decodeOpaqueToken(rawToken);
-      if (session) {
-        sessionMemoryCache.set(tokenHash, { session, cachedAt: now });
-      }
-
-      // 3. Query database for session record if online (with 200ms timeout)
+      // 2. Query authoritative database session store
+      let dbQueried = false;
+      let dbFailed = false;
       try {
-        const { isDbCircuitOpen } = await import("@/lib/db");
+        const { isDbCircuitOpen, recordDbFailure } = await import("@/lib/db");
         if (!isDbCircuitOpen()) {
           const db = await getPrismaDb();
           if (db && (db as any).session) {
+            dbQueried = true;
             const dbPromise = (db as any).session.findUnique({
               where: { sessionTokenHash: tokenHash },
             });
-            const dbTimeoutMs =
-              process.env.NODE_ENV === "production" && process.env.ALLOW_OFFLINE_DEV_AUTH !== "true"
-                ? 15000
-                : 200;
+            const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
             const dbSession = await Promise.race([
               dbPromise,
               new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), dbTimeoutMs)),
@@ -352,12 +387,27 @@ export class SessionManager {
                 lastActiveAt: new Date(dbSession.lastActiveAt).getTime(),
                 revokedAt: dbSession.revokedAt ? new Date(dbSession.revokedAt).getTime() : null,
               };
-              sessionMemoryCache.set(tokenHash, { session, cachedAt: now });
+              cacheVerifiedSession(tokenHash, session, now);
+            } else {
+              // Session not found in authoritative DB -> strictly reject
+              sessionMemoryCache.delete(tokenHash);
+              return null;
             }
           }
+        } else {
+          dbFailed = true;
         }
       } catch (err: any) {
-        // DB unavailable fallback
+        dbFailed = true;
+        try {
+          const { recordDbFailure } = await import("@/lib/db");
+          recordDbFailure(err);
+        } catch {}
+      }
+
+      if (!session && (!dbQueried || dbFailed) && isIsolatedDevAllowed) {
+        session = decoded;
+        cacheVerifiedSession(tokenHash, session, now);
       }
     }
 
@@ -365,11 +415,14 @@ export class SessionManager {
       return null;
     }
 
-    // Check revocation
+    // Check revocation (also check decoded.sessionId in case in-memory revocation used it)
     if (session.revokedAt !== null) {
       return null;
     }
-    if (isSessionRevoked(session.sessionId, session.userId, session.createdAt)) {
+    if (
+      isSessionRevoked(session.sessionId, session.userId, session.createdAt) ||
+      isSessionRevoked(decoded.sessionId, decoded.userId, decoded.createdAt)
+    ) {
       return null;
     }
 
@@ -450,6 +503,27 @@ export class SessionManager {
         await (db as any).session.updateMany({
           where: { userId, revokedAt: null },
           data: { revokedAt: new Date(now) },
+        }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  /**
+   * Updates the active company context on an existing server-managed session.
+   */
+  static async updateActiveCompany(rawToken: string | null | undefined, companyId: string): Promise<void> {
+    if (!rawToken || !rawToken.startsWith("sess_")) return;
+    const tokenHash = this.hashToken(rawToken);
+    const cached = sessionMemoryCache.get(tokenHash);
+    if (cached) {
+      cached.session.activeCompanyId = companyId;
+    }
+    try {
+      const db = await getPrismaDb();
+      if (db && (db as any).session) {
+        await (db as any).session.update({
+          where: { sessionTokenHash: tokenHash },
+          data: { activeCompanyId: companyId },
         }).catch(() => {});
       }
     } catch {}

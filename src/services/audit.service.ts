@@ -59,7 +59,7 @@ export class AuditService {
       });
       return await Promise.race([
         createPromise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Audit log DB timeout")), 200)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Audit log DB timeout")), 5000)),
       ]);
     } catch (error) {
       recordDbFailure(error);

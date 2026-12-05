@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 import { ProductService } from "./product.service";
@@ -280,9 +281,12 @@ export class InventoryService {
    */
   static async stockIn(user: AuthenticatedUser, data: StockInInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const qty = Number(data.quantity);
-    if (qty <= 0) throw new Error("Quantity must be greater than zero");
+    if (!Number.isFinite(qty) || qty <= 0) throw new Error("Quantity must be greater than zero");
+
+    await assertRecordInOrg(db.product, data.productId, orgId, "Product");
+    await assertRecordInOrg(db.warehouse, data.warehouseId, orgId, "Warehouse");
 
     const result = await db.$transaction(async (tx) => {
       const invItem = await tx.inventoryItem.findUnique({
@@ -359,9 +363,12 @@ export class InventoryService {
    */
   static async stockOut(user: AuthenticatedUser, data: StockOutInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const qty = Number(data.quantity);
-    if (qty <= 0) throw new Error("Quantity must be greater than zero");
+    if (!Number.isFinite(qty) || qty <= 0) throw new Error("Quantity must be greater than zero");
+
+    await assertRecordInOrg(db.product, data.productId, orgId, "Product");
+    await assertRecordInOrg(db.warehouse, data.warehouseId, orgId, "Warehouse");
 
     const result = await db.$transaction(async (tx) => {
       const invItem = await tx.inventoryItem.findUnique({
@@ -432,13 +439,17 @@ export class InventoryService {
    */
   static async transferStock(user: AuthenticatedUser, data: StockTransferInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const qty = Number(data.quantity);
-    if (qty <= 0) throw new Error("Transfer quantity must be greater than zero");
+    if (!Number.isFinite(qty) || qty <= 0) throw new Error("Transfer quantity must be greater than zero");
 
     if (data.sourceWarehouseId === data.destinationWarehouseId) {
       throw new Error("Source and destination warehouses cannot be the same");
     }
+
+    await assertRecordInOrg(db.product, data.productId, orgId, "Product");
+    await assertRecordInOrg(db.warehouse, data.sourceWarehouseId, orgId, "Source warehouse");
+    await assertRecordInOrg(db.warehouse, data.destinationWarehouseId, orgId, "Destination warehouse");
 
     const transferResult = await db.$transaction(async (tx) => {
       // 1. Verify source inventory item
@@ -545,21 +556,23 @@ export class InventoryService {
    */
   static async createAdjustment(user: AuthenticatedUser, data: CreateAdjustmentInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (!data.items || data.items.length === 0) {
       throw new Error("Adjustment must contain at least one product count item");
     }
 
+    await assertRecordInOrg(db.warehouse, data.warehouseId, orgId, "Warehouse");
+
     const count = await db.inventoryAdjustment.count({ where: { organizationId: orgId } });
     const adjustmentNumber = `ADJ-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
 
-    // Resolve system quantities and costs
+    // Resolve system quantities and costs strictly inside active org
     const productIds = data.items.map((i) => i.productId);
     const [products, invItems] = await Promise.all([
-      db.product.findMany({ where: { id: { in: productIds } } }),
+      db.product.findMany({ where: { id: { in: productIds }, organizationId: orgId } }),
       db.inventoryItem.findMany({
-        where: { warehouseId: data.warehouseId, productId: { in: productIds } },
+        where: { organizationId: orgId, warehouseId: data.warehouseId, productId: { in: productIds } },
       }),
     ]);
 

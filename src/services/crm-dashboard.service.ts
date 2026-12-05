@@ -209,7 +209,7 @@ export class CrmDashboardService {
   ): Promise<CrmCockpitData> {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
     const optKey = JSON.stringify(options);
     const cacheKey = `${orgId}:${user.id}:${optKey}`;
     const cached = cockpitCache.get(cacheKey);

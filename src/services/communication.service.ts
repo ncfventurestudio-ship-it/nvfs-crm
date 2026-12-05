@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
@@ -49,8 +50,8 @@ export class CommunicationService {
         organizationId,
         employmentStatus: "ACTIVE",
         OR: [
-          { firstName: { in: matches, mode: "insensitive" } },
-          { lastName: { in: matches, mode: "insensitive" } },
+          { firstName: { in: matches } },
+          { lastName: { in: matches } },
         ],
       },
       select: { id: true, userId: true, firstName: true, lastName: true },
@@ -80,19 +81,16 @@ export class CommunicationService {
    * Helper: Resolves a valid database Employee record for the user (even if session has virtual employee)
    */
   static async resolveRealEmployee(user: AuthenticatedUser) {
-    let orgId = user.activeCompany?.id || user.employee?.organizationId;
-    if (!orgId) {
-      const activeOrg = await db.organization.findFirst({ where: { status: { not: "ARCHIVED" } } });
-      orgId = activeOrg?.id;
-    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (user.employee?.id && !user.employee.id.startsWith("virtual_")) {
       const found = await db.employee.findUnique({ where: { id: user.employee.id } });
-      if (found) return found;
+      if (found && found.organizationId === orgId) return found;
     }
 
     let emp = await db.employee.findFirst({
       where: {
+        organizationId: orgId,
         OR: [{ userId: user.id }, { email: user.email }],
       },
     });
@@ -219,6 +217,13 @@ export class CommunicationService {
     const empId = currentEmp.id;
 
     const cleanRecordType = recordType.toUpperCase();
+    if (cleanRecordType === "CLIENT") await assertRecordInOrg(db.client, recordId, orgId, "Client");
+    else if (cleanRecordType === "LEAD") await assertRecordInOrg(db.lead, recordId, orgId, "Lead");
+    else if (cleanRecordType === "OPPORTUNITY") await assertRecordInOrg(db.opportunity, recordId, orgId, "Opportunity");
+    else if (cleanRecordType === "OPERATION") await assertRecordInOrg(db.operation, recordId, orgId, "Operation");
+    else if (cleanRecordType === "TASK") await assertRecordInOrg(db.task, recordId, orgId, "Task");
+    else if (cleanRecordType === "INVOICE") await assertRecordInOrg(db.invoice, recordId, orgId, "Invoice");
+    else if (cleanRecordType === "EXPENSE") await assertRecordInOrg(db.expense, recordId, orgId, "Expense");
 
     let conversation = await db.conversation.findFirst({
       where: {
@@ -288,7 +293,20 @@ export class CommunicationService {
     const orgId = currentEmp.organizationId;
     const empId = currentEmp.id;
 
-    const memberIds = Array.from(new Set([empId, ...(data.memberEmployeeIds || [])]));
+    if (data.departmentId) {
+      await assertRecordInOrg(db.department, data.departmentId, orgId, "Department");
+    }
+
+    const requestedIds = Array.from(new Set([empId, ...(data.memberEmployeeIds || [])]));
+    const orgMembers = await db.employee.findMany({
+      where: { id: { in: requestedIds }, organizationId: orgId },
+      select: { id: true },
+    });
+    const validIdSet = new Set(orgMembers.map((m) => m.id));
+    if (data.memberEmployeeIds?.some((id) => !validIdSet.has(id))) {
+      throw new Error("Forbidden: All group members must belong to the active organization");
+    }
+    const memberIds = Array.from(validIdSet);
 
     const conversation = await db.conversation.create({
       data: {
@@ -417,9 +435,9 @@ export class CommunicationService {
         ...(where.AND || []),
         {
           OR: [
-            { title: { contains: filters.search.trim(), mode: "insensitive" } },
-            { description: { contains: filters.search.trim(), mode: "insensitive" } },
-            { channelCode: { contains: filters.search.trim(), mode: "insensitive" } },
+            { title: { contains: filters.search.trim() } },
+            { description: { contains: filters.search.trim() } },
+            { channelCode: { contains: filters.search.trim() } },
           ],
         },
       ];
@@ -790,11 +808,25 @@ export class CommunicationService {
    */
   static async toggleReaction(user: AuthenticatedUser, messageId: string, emoji: string) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
+    const orgId = resolveAuthorizedOrgId(user);
     const empId = user.employee.id;
     const empName = `${user.employee.firstName} ${user.employee.lastName}`;
 
-    const message = await db.message.findUnique({ where: { id: messageId } });
-    if (!message) throw new Error("Message not found");
+    const message = await db.message.findUnique({
+      where: { id: messageId },
+      include: {
+        conversation: {
+          include: { participants: { select: { employeeId: true } } },
+        },
+      },
+    });
+    if (!message || message.conversation.organizationId !== orgId) {
+      throw new Error("Message not found or unauthorized");
+    }
+    const isParticipant = message.conversation.participants.some((p) => p.employeeId === empId);
+    if (message.conversation.isPrivate && !isParticipant) {
+      throw new Error("Forbidden: You are not a participant in this conversation");
+    }
 
     const currentReactions: Array<{ emoji: string; employeeId: string; employeeName: string }> = message.reactions
       ? JSON.parse(message.reactions)
@@ -830,17 +862,28 @@ export class CommunicationService {
     taskOverrides?: { title?: string; assigneeId?: string; priority?: string; dueDays?: number }
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const creatorEmpId = user.employee.id;
 
     const message = await db.message.findUnique({
       where: { id: messageId },
       include: {
-        conversation: true,
+        conversation: {
+          include: { participants: { select: { employeeId: true } } },
+        },
         sender: { select: { firstName: true, lastName: true } },
       },
     });
-    if (!message) throw new Error("Message not found");
+    if (!message || message.conversation.organizationId !== orgId) {
+      throw new Error("Message not found or unauthorized");
+    }
+    const isParticipant = message.conversation.participants.some((p) => p.employeeId === creatorEmpId);
+    if (message.conversation.isPrivate && !isParticipant) {
+      throw new Error("Forbidden: You are not a participant in this conversation");
+    }
+    if (taskOverrides?.assigneeId) {
+      await assertRecordInOrg(db.employee, taskOverrides.assigneeId, orgId, "Task assignee");
+    }
 
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + (taskOverrides?.dueDays || 3));
@@ -874,7 +917,7 @@ export class CommunicationService {
    */
   static async searchCommunications(user: AuthenticatedUser, query: string) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const empId = user.employee.id;
 
     if (!query || !query.trim()) return { messages: [], conversations: [] };
@@ -891,7 +934,7 @@ export class CommunicationService {
               { isPrivate: false },
             ],
           },
-          content: { contains: clean, mode: "insensitive" },
+          content: { contains: clean },
           isDeleted: false,
         },
         orderBy: { createdAt: "desc" },
@@ -904,10 +947,20 @@ export class CommunicationService {
       db.conversation.findMany({
         where: {
           organizationId: orgId,
-          OR: [
-            { title: { contains: clean, mode: "insensitive" } },
-            { description: { contains: clean, mode: "insensitive" } },
-            { channelCode: { contains: clean, mode: "insensitive" } },
+          AND: [
+            {
+              OR: [
+                { participants: { some: { employeeId: empId } } },
+                { isPrivate: false },
+              ],
+            },
+            {
+              OR: [
+                { title: { contains: clean } },
+                { description: { contains: clean } },
+                { channelCode: { contains: clean } },
+              ],
+            },
           ],
         },
         take: 10,

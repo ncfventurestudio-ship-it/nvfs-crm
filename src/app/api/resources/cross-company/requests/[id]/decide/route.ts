@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { CrossCompanyResourceService } from "@/services/cross-company-resource.service";
 
@@ -21,11 +22,8 @@ export async function POST(
       return errorResponse("Valid decision (APPROVED or REJECTED) is required", "VALIDATION_ERROR", 400);
     }
 
-    const targetOrgId =
-      req.nextUrl.searchParams.get("organizationId") ||
-      req.headers.get("x-company-id") ||
-      user.activeCompany?.id ||
-      user.employee.organizationId;
+    const requestedOrgId = req.nextUrl.searchParams.get("organizationId") || req.headers.get("x-company-id");
+    const targetOrgId = resolveAuthorizedOrgId(user, requestedOrgId);
 
     const result = await CrossCompanyResourceService.decideBorrowRequest(
       user,
@@ -37,6 +35,9 @@ export async function POST(
 
     return successResponse(result);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[POST Cross-Company Decide Error]:", error);
     return errorResponse(
       error.message || "Failed to process borrow decision",

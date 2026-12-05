@@ -1,10 +1,18 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { AccountsSidebar } from "./accounts-sidebar";
 import { AccountsHeader } from "./accounts-header";
-import { AccountsQuickCreateModal } from "./accounts-quick-create-modal";
-import { AccountsSearchDialog } from "./accounts-search-dialog";
+
+const AccountsQuickCreateModal = dynamic(
+  () => import("./accounts-quick-create-modal").then((m) => m.AccountsQuickCreateModal),
+  { ssr: false }
+);
+const AccountsSearchDialog = dynamic(
+  () => import("./accounts-search-dialog").then((m) => m.AccountsSearchDialog),
+  { ssr: false }
+);
 
 interface AccountsLayoutProps {
   children: React.ReactNode;
@@ -94,22 +102,26 @@ export function AccountsLayout({ children }: AccountsLayoutProps) {
         </main>
       </div>
 
-      {/* Quick Create Dialog */}
-      <AccountsQuickCreateModal
-        open={quickCreateOpen}
-        type={quickCreateType}
-        onClose={() => setQuickCreateOpen(false)}
-        onSuccess={() => {
-          window.dispatchEvent(new CustomEvent(ACCOUNTS_DATA_MUTATED_EVENT));
-        }}
-      />
+      {/* Quick Create Dialog (lazy-loaded on open) */}
+      {quickCreateOpen && (
+        <AccountsQuickCreateModal
+          open={quickCreateOpen}
+          type={quickCreateType}
+          onClose={() => setQuickCreateOpen(false)}
+          onSuccess={() => {
+            window.dispatchEvent(new CustomEvent(ACCOUNTS_DATA_MUTATED_EVENT));
+          }}
+        />
+      )}
 
-      {/* Accounts Global Search Dialog */}
-      <AccountsSearchDialog
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        selectedCompanyId={selectedCompanyId}
-      />
+      {/* Accounts Global Search Dialog (lazy-loaded on open) */}
+      {searchOpen && (
+        <AccountsSearchDialog
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          selectedCompanyId={selectedCompanyId}
+        />
+      )}
     </div>
   );
 }

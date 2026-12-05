@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { isFinanceAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 
@@ -46,7 +48,7 @@ export class InvoiceService {
    */
   static async getInvoices(user: AuthenticatedUser, filters?: InvoiceFilters) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const where: any = { organizationId: orgId };
 
@@ -97,7 +99,7 @@ export class InvoiceService {
    */
   static async getInvoiceById(id: string, user: AuthenticatedUser) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const invoice = await db.invoice.findUnique({
       where: { id },
@@ -132,7 +134,7 @@ export class InvoiceService {
    */
   static async createInvoice(user: AuthenticatedUser, data: CreateInvoiceInput) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     if (!data.items || data.items.length === 0) {
       throw new Error("Invoice must contain at least one line item");
@@ -141,6 +143,13 @@ export class InvoiceService {
     const client = await db.client.findUnique({ where: { id: data.clientId } });
     if (!client || client.organizationId !== orgId) {
       throw new Error("Invalid client account specified");
+    }
+
+    if (data.contactId) {
+      await assertRecordInOrg(db.contact, data.contactId, orgId, "Contact");
+    }
+    if (data.opportunityId) {
+      await assertRecordInOrg(db.opportunity, data.opportunityId, orgId, "Opportunity");
     }
 
     // Generate sequential invoice number (INV-YYYY-XXXX)
@@ -225,11 +234,15 @@ export class InvoiceService {
     metadata?: { reason?: string }
   ) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const invoice = await db.invoice.findUnique({ where: { id } });
     if (!invoice || invoice.organizationId !== orgId) {
       throw new Error("Invoice not found or unauthorized");
+    }
+
+    if (!this.isExecutive(user) && !isFinanceAuthorized(user, true) && !user.permissions.includes("invoice.approve")) {
+      throw new Error("Forbidden: You do not have permission to manage invoice status transitions");
     }
 
     const prevStatus = invoice.status;
@@ -323,7 +336,7 @@ export class InvoiceService {
    */
   static async getReceivables(user: AuthenticatedUser) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const now = new Date();
 
     const openInvoices = await db.invoice.findMany({

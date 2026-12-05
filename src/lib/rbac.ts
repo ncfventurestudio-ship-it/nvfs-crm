@@ -332,10 +332,24 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<SystemRole, Permission[]> = {
   ],
 };
 
-export function hasPermission(role: SystemRole, permission: Permission): boolean {
-  if (role === "SUPER_ADMIN") return true;
-  const permissions = ROLE_DEFAULT_PERMISSIONS[role] || [];
-  return permissions.includes(permission);
+export function hasPermission(
+  roleOrUser: SystemRole | { roleCode: string; permissions?: string[] },
+  permission: Permission | string
+): boolean {
+  if (typeof roleOrUser === "string") {
+    if (roleOrUser === "SUPER_ADMIN") return true;
+    const permissions = ROLE_DEFAULT_PERMISSIONS[roleOrUser] || [];
+    return permissions.includes(permission as Permission);
+  }
+  if (roleOrUser.roleCode === "SUPER_ADMIN") return true;
+  if (Array.isArray(roleOrUser.permissions) && roleOrUser.permissions.length > 0) {
+    if (roleOrUser.permissions.includes("*") || roleOrUser.permissions.includes(permission)) {
+      return true;
+    }
+    return false;
+  }
+  const defaults = ROLE_DEFAULT_PERMISSIONS[roleOrUser.roleCode as SystemRole] || [];
+  return defaults.includes(permission as Permission);
 }
 
 export function isRoleAtLeast(role: SystemRole, minimumRole: SystemRole): boolean {

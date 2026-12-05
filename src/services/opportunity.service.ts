@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 import { EventBusService } from "./event-bus.service";
-import { buildCrmScopeFilter, parseCrmDateRange } from "@/lib/crm-query";
+import { buildCrmScopeFilter, canAccessCrmRecord, parseCrmDateRange } from "@/lib/crm-query";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 
 export interface CreateOpportunityInput {
   name: string;
@@ -147,10 +148,10 @@ export class OpportunityService {
         ...(where.AND || []),
         {
           OR: [
-            { name: { contains: clean, mode: "insensitive" } },
-            { client: { name: { contains: clean, mode: "insensitive" } } },
-            { owner: { firstName: { contains: clean, mode: "insensitive" } } },
-            { owner: { lastName: { contains: clean, mode: "insensitive" } } },
+            { name: { contains: clean } },
+            { client: { name: { contains: clean } } },
+            { owner: { firstName: { contains: clean } } },
+            { owner: { lastName: { contains: clean } } },
           ],
         },
       ];
@@ -222,7 +223,7 @@ export class OpportunityService {
   static async getPipelineMetrics(user: AuthenticatedUser) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const isExec = this.isExecutive(user);
     const empId = user.employee.id;
 
@@ -306,9 +307,19 @@ export class OpportunityService {
   static async createOpportunity(user: AuthenticatedUser, data: CreateOpportunityInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const client = await db.client.findUnique({ where: { id: data.clientId } });
     if (!client || client.organizationId !== orgId) throw new Error("Invalid client account specified");
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, orgId, "Opportunity owner");
+    }
+    if (data.contactId) {
+      const contact = await db.contact.findFirst({
+        where: { id: data.contactId, client: { organizationId: orgId } },
+        select: { id: true },
+      });
+      if (!contact) throw new Error("Forbidden: Invalid contact for organization");
+    }
 
     const stage = data.stage || "DISCOVERY";
     let defaultProb = 25;
@@ -380,13 +391,17 @@ export class OpportunityService {
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
+    const orgId = resolveAuthorizedOrgId(user);
     const opp = await db.opportunity.findUnique({
       where: { id: opportunityId },
       include: { client: true, owner: true },
     });
 
     if (!opp) throw new Error("Opportunity not found");
-    if (opp.organizationId !== user.employee.organizationId) throw new Error("Unauthorized");
+    if (opp.organizationId !== orgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, opp.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to update this opportunity");
+    }
 
     let probability = opp.probability;
     if (newStage === "DISCOVERY") probability = 25;
@@ -501,9 +516,13 @@ export class OpportunityService {
       },
     });
 
+    const orgId = resolveAuthorizedOrgId(user);
     if (!opp) throw new Error("Opportunity not found");
-    if (opp.organizationId !== user.employee.organizationId) {
+    if (opp.organizationId !== orgId) {
       throw new Error("Unauthorized: Opportunity belongs to another organization");
+    }
+    if (!(await canAccessCrmRecord(user, opp.ownerId))) {
+      throw new Error("Unauthorized: You do not have permission to view this opportunity");
     }
 
     return opp;
@@ -525,13 +544,27 @@ export class OpportunityService {
   }) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
+    const orgId = resolveAuthorizedOrgId(user);
     const existing = await db.opportunity.findUnique({
       where: { id: oppId },
       include: { client: true, owner: true },
     });
 
     if (!existing) throw new Error("Opportunity not found");
-    if (existing.organizationId !== user.employee.organizationId) throw new Error("Unauthorized");
+    if (existing.organizationId !== orgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, existing.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to update this opportunity");
+    }
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, orgId, "Opportunity owner");
+    }
+    if (data.contactId) {
+      const contact = await db.contact.findFirst({
+        where: { id: data.contactId, client: { organizationId: orgId } },
+        select: { id: true },
+      });
+      if (!contact) throw new Error("Forbidden: Invalid contact for organization");
+    }
 
     const updatePayload: any = {};
     if (data.name !== undefined) updatePayload.name = data.name.trim();
@@ -602,9 +635,10 @@ export class OpportunityService {
   static async deleteOpportunity(oppId: string, user: AuthenticatedUser) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
 
+    const orgId = resolveAuthorizedOrgId(user);
     const existing = await db.opportunity.findUnique({ where: { id: oppId } });
     if (!existing) throw new Error("Opportunity not found");
-    if (existing.organizationId !== user.employee.organizationId) throw new Error("Unauthorized");
+    if (existing.organizationId !== orgId) throw new Error("Unauthorized");
 
     const isExec = this.isExecutive(user);
     if (!isExec && user.roleCode !== "DEPARTMENT_HEAD" && existing.ownerId !== user.employee.id) {

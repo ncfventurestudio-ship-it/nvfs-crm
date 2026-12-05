@@ -8,7 +8,7 @@ const prisma = new PrismaClient();
 async function main() {
   // The org the HR user is logged into (shown in screenshot)
   const targetOrg = await prisma.organization.findFirst({
-    where: { name: { contains: "Naree Foundation", mode: "insensitive" }, NOT: { name: { contains: "Venture" } } },
+    where: { name: { contains: "Naree Foundation" }, NOT: { name: { contains: "Venture" } } },
   });
 
   if (!targetOrg) {

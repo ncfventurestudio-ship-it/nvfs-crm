@@ -4,6 +4,19 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ALLOW_DESTRUCTIVE_DB_SCRIPT !== "YES_DELETE_NON_PROD"
+  ) {
+    throw new Error(
+      "BLOCKED: prisma/seed.ts wipes and reseeds database tables. Refusing to run without NODE_ENV !== 'production' and ALLOW_DESTRUCTIVE_DB_SCRIPT=YES_DELETE_NON_PROD."
+    );
+  }
+  const seedPassword = process.env.SEED_DEFAULT_PASSWORD;
+  if (!seedPassword || seedPassword.length < 8) {
+    throw new Error("BLOCKED: Set SEED_DEFAULT_PASSWORD (min 8 chars) before running prisma/seed.ts.");
+  }
+
   console.log("Seeding CRM + NFVS Block 2 (HR Core, Work Days, Holidays, Leaves, Attendance, Policies & Compliance)...");
 
   // 1. Clear database cleanly
@@ -436,7 +449,7 @@ async function main() {
   }
 
   // 10. Users & Hierarchical Employees
-  const passwordHash = await bcrypt.hash("Enterprise@2026", 10);
+  const passwordHash = await bcrypt.hash(seedPassword, 10);
 
   // A. Super Admin (Marcus Vance)
   const superAdminUser = await prisma.user.create({

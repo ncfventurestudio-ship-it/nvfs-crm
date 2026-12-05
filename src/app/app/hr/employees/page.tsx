@@ -126,6 +126,7 @@ export default function EmployeeDirectoryPage() {
 
   // Filter & Search states
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedDept, setSelectedDept] = useState("ALL");
   const [selectedStatus, setSelectedStatus] = useState("ALL");
   const [page, setPage] = useState(1);
@@ -314,7 +315,7 @@ export default function EmployeeDirectoryPage() {
       const params = new URLSearchParams({
         page: "1",
         limit: "500", // Load all employees for company so client splits leadership & staff
-        search,
+        search: debouncedSearch,
         departmentId: selectedDept,
         status: selectedStatus,
       });
@@ -342,7 +343,7 @@ export default function EmployeeDirectoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, selectedDept, selectedStatus, currentUser?.activeCompany?.id]);
+  }, [debouncedSearch, selectedDept, selectedStatus, currentUser?.activeCompany?.id]);
 
   // Isolate strictly by active company
   const currentOrgId = currentUser?.activeCompany?.id;
@@ -423,6 +424,11 @@ export default function EmployeeDirectoryPage() {
   }
 
   const generatedIdPreview = `${companyPrefixPreview}-${joiningYearPreview}-${birthDayPreview}-${aadhaarLast4Preview}`;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     fetchEmployees();

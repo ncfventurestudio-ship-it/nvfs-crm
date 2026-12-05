@@ -14,8 +14,10 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const requestedEmployeeId = searchParams.get("employeeId") || user.employee.id;
 
-    // Strict IDOR authorization check
-    const allowed = await canAccessEmployeeData(user, requestedEmployeeId);
+    // Payslips are strictly personal or restricted to HR/Finance Executives in the same org
+    const isSelf = requestedEmployeeId === user.employee.id;
+    const isPayrollExec = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CFO", "HR"].includes(user.roleCode);
+    const allowed = isSelf || (isPayrollExec && (await canAccessEmployeeData(user, requestedEmployeeId)));
     if (!allowed) {
       return errorResponse(
         "Forbidden: You do not have permission to view another employee's payslips",

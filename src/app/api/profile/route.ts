@@ -36,8 +36,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Check offline EmployeeStore / Persona
-    if (!employeeId || employeeId.startsWith("virtual_")) {
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+
+    // Check offline EmployeeStore / Persona ONLY in isolated dev mode
+    if (isIsolatedDevAllowed && (!employeeId || employeeId.startsWith("virtual_"))) {
       const stored =
         EmployeeStore.findByEmailOrNumber(user.email) ||
         EmployeeStore.getById(user.id) ||
@@ -105,8 +109,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    if (!employeeId || employeeId.startsWith("virtual_")) {
-      // Create directly in EmployeeStore as fallback
+    if (isIsolatedDevAllowed && (!employeeId || employeeId.startsWith("virtual_"))) {
+      // Create directly in EmployeeStore as fallback (isolated dev only)
       const stored = EmployeeStore.create({
         id: `emp_${user.id}`,
         email: user.email,
@@ -116,6 +120,10 @@ export async function GET(req: NextRequest) {
         organizationId: user.activeCompany?.id || "org_nfvs_studio",
       });
       employeeId = stored.id;
+    }
+
+    if (!employeeId || employeeId.startsWith("virtual_")) {
+      return errorResponse("Employee dossier not found", "NOT_FOUND", 404);
     }
 
     // 2. Fetch full dossier with dynamic 10-section completion breakdown
@@ -142,11 +150,17 @@ export async function PUT(req: NextRequest) {
       return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
     }
 
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+
     let employeeId = user.employee?.id;
     if (!employeeId || employeeId.startsWith("virtual_")) {
       try {
+        const orgFilter = user.activeCompany?.id ? { organizationId: user.activeCompany.id } : {};
         const dbEmp = await db.employee.findFirst({
           where: {
+            ...orgFilter,
             OR: [{ userId: user.id }, { email: user.email }],
           },
         });
@@ -156,7 +170,7 @@ export async function PUT(req: NextRequest) {
       } catch {}
     }
 
-    if (!employeeId || employeeId.startsWith("virtual_")) {
+    if (isIsolatedDevAllowed && (!employeeId || employeeId.startsWith("virtual_"))) {
       const stored =
         EmployeeStore.findByEmailOrNumber(user.email) ||
         EmployeeStore.getById(user.id) ||
@@ -172,10 +186,12 @@ export async function PUT(req: NextRequest) {
     }
 
     const body = await req.json();
+    // Self-service profile update strictly disallows privileged account/role/org mutations
     const updatedDossier = await EmployeeOnboardingService.updateEmployeeProfile(
       employeeId,
       body,
-      user.id
+      user.id,
+      { allowPrivilegedAccountChanges: false, actorRoleCode: user.roleCode }
     );
 
     return successResponse(updatedDossier);

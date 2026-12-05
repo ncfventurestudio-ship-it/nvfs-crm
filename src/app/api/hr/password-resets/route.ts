@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
-import { getCurrentUser, SessionManager, revokeUserSessions } from "@/lib/auth";
+import { getCurrentUser, SessionManager, revokeUserSessions, isHrOrAdmin, isOfflineDevAuthEnabled, generateSecureTemporaryPassword } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
@@ -16,41 +17,42 @@ export async function GET(req: NextRequest) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
 
-    const isHrOrAdmin = ["SUPER_ADMIN", "ADMIN", "CEO", "HR", "CHAIRPERSON"].includes(user.roleCode) || user.roleLevel >= 30;
-    if (!isHrOrAdmin) {
+    if (!isHrOrAdmin(user)) {
       return errorResponse("Forbidden: Only HR or Admins can access password reset requests", "FORBIDDEN", 403);
     }
 
     const { searchParams } = new URL(req.url);
     const requestedCompany = searchParams.get("company") || searchParams.get("companyCode");
 
-    const isSuperAdmin = user.roleCode === "SUPER_ADMIN" || user.roleLevel >= 100;
-    let orgId = user.activeCompany?.id || user.employee?.organizationId;
+    const isSuperAdmin = user.roleCode === "SUPER_ADMIN";
+    let orgId = resolveAuthorizedOrgId(user);
     let companyCode = user.activeCompany?.code;
 
-    if (requestedCompany && isSuperAdmin) {
-      if (requestedCompany === "NAREE" || requestedCompany === "COMPANY_B") {
-        orgId = "org_naree_foundation";
-        companyCode = "NAREE";
-      } else if (requestedCompany === "NFVS" || requestedCompany === "NFVS-STUDIO" || requestedCompany === "COMPANY_A") {
-        orgId = "org_nfvs_studio";
-        companyCode = "NFVS-STUDIO";
+    if (requestedCompany && requestedCompany !== "ALL" && isSuperAdmin) {
+      const targetOrg = await db.organization.findFirst({
+        where: { OR: [{ code: requestedCompany }, { id: requestedCompany }] },
+        select: { id: true, code: true },
+      });
+      if (targetOrg) {
+        orgId = targetOrg.id;
+        companyCode = targetOrg.code;
       }
     }
 
-    // 1. Fetch from persistent file store (guaranteed availability & multi-company isolation)
-    const storeRequests = PasswordResetsStore.getByCompany({
-      orgId,
-      companyCode,
-      isSuperAdmin: requestedCompany === "ALL" ? true : isSuperAdmin && !requestedCompany,
-    });
+    const storeRequests = isOfflineDevAuthEnabled()
+      ? PasswordResetsStore.getByCompany({
+          orgId,
+          companyCode,
+          isSuperAdmin: requestedCompany === "ALL" ? true : isSuperAdmin && !requestedCompany,
+        })
+      : [];
 
     let dbRequests: any[] = [];
     try {
       dbRequests = await db.employeeRequest.findMany({
         where: {
           category: "PASSWORD_RESET",
-          ...(orgId && !isSuperAdmin ? { organizationId: orgId } : {}),
+          ...(isSuperAdmin && requestedCompany === "ALL" ? {} : { organizationId: orgId }),
         },
         orderBy: { createdAt: "desc" },
         include: {
@@ -121,10 +123,10 @@ export async function POST(req: NextRequest) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
 
-    const isHrOrAdmin = ["SUPER_ADMIN", "ADMIN", "CEO", "HR", "CHAIRPERSON"].includes(user.roleCode) || user.roleLevel >= 30;
-    if (!isHrOrAdmin) {
+    if (!isHrOrAdmin(user)) {
       return errorResponse("Forbidden: Only HR or Admins can reset user passwords", "FORBIDDEN", 403);
     }
+    const actorOrgId = resolveAuthorizedOrgId(user);
 
     const body = await req.json().catch(() => ({}));
     const { employeeId, requestId, customPassword } = body;
@@ -133,8 +135,10 @@ export async function POST(req: NextRequest) {
       return errorResponse("employeeId or requestId is required", "VALIDATION_ERROR", 400);
     }
 
-    // 1. Locate request in persistent store or DB
-    let storedRequest = PasswordResetsStore.findById(requestId || employeeId);
+    // 1. Locate request in DB (and persistent store in offline dev)
+    let storedRequest = isOfflineDevAuthEnabled()
+      ? PasswordResetsStore.findById(requestId || employeeId)
+      : null;
     let dbEmployeeRequest: any = null;
     let employee: any = storedRequest?.employee || null;
 
@@ -168,10 +172,13 @@ export async function POST(req: NextRequest) {
         });
       }
     } catch (dbErr: any) {
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Database error resolving password reset target", "INTERNAL_ERROR", 500);
+      }
       console.warn("[POST Password Resets] DB fetch warning:", dbErr.message);
     }
 
-    if (!employee && storedRequest?.employee) {
+    if (!employee && storedRequest?.employee && isOfflineDevAuthEnabled()) {
       employee = storedRequest.employee;
     }
 
@@ -179,20 +186,31 @@ export async function POST(req: NextRequest) {
       return errorResponse("Employee record not found for this recovery request", "NOT_FOUND", 404);
     }
 
-    // 2. Generate new password
-    const newPassword =
-      customPassword && customPassword.trim().length >= 6
-        ? customPassword.trim()
-        : `Nfvs@${Math.floor(1000 + Math.random() * 9000)}!`;
+    const targetOrgId = employee.organizationId || storedRequest?.organizationId;
+    if (user.roleCode !== "SUPER_ADMIN" && targetOrgId !== actorOrgId) {
+      return errorResponse("Forbidden: Cannot reset password for an employee outside your organization", "FORBIDDEN", 403);
+    }
+    if (employee.user?.role?.code === "SUPER_ADMIN" && user.roleCode !== "SUPER_ADMIN") {
+      return errorResponse("Forbidden: Only a Super Admin can reset a Super Admin account password", "FORBIDDEN", 403);
+    }
 
-    // 3. Update persistent file store
+    // 2. Generate cryptographically strong temporary password (or validate >=8 char customPassword)
+    if (customPassword !== undefined && customPassword.trim().length > 0 && customPassword.trim().length < 8) {
+      return errorResponse("Custom password must be at least 8 characters long", "VALIDATION_ERROR", 400);
+    }
+    const newPassword =
+      customPassword && customPassword.trim().length >= 8
+        ? customPassword.trim()
+        : generateSecureTemporaryPassword();
+
+    // 3. Update persistent file store if enabled
     const approverInfo = {
       id: user.employee?.id || user.id,
       firstName: user.employee?.firstName || "HR",
       lastName: user.employee?.lastName || "Officer",
     };
 
-    if (requestId || employeeId) {
+    if (isOfflineDevAuthEnabled() && (requestId || employeeId)) {
       PasswordResetsStore.markApproved(requestId || employeeId, approverInfo);
     }
 
@@ -229,28 +247,29 @@ export async function POST(req: NextRequest) {
       console.warn("[POST Password Resets] DB update warning (user credentials saved to store):", dbErr.message);
     }
 
-    // Resilient local persistence in EmployeeStore (ensures login works immediately)
-    const empInStore =
-      EmployeeStore.getById(employee.id) ||
-      EmployeeStore.findByEmailOrNumber(employee.email || employee.id);
+    if (isOfflineDevAuthEnabled()) {
+      const empInStore =
+        EmployeeStore.getById(employee.id) ||
+        EmployeeStore.findByEmailOrNumber(employee.email || employee.id);
 
-    if (empInStore) {
-      EmployeeStore.update(empInStore.id, {
-        passwordHash,
-        user: empInStore.user
-          ? {
-              ...empInStore.user,
-              passwordHash,
-              isActive: true,
-            }
-          : {
-              id: `usr_${empInStore.id}`,
-              email: empInStore.email,
-              isActive: true,
-              passwordHash,
-              role: { code: "EMPLOYEE", name: "Staff Employee", level: 10 },
-            },
-      });
+      if (empInStore) {
+        EmployeeStore.update(empInStore.id, {
+          passwordHash,
+          user: empInStore.user
+            ? {
+                ...empInStore.user,
+                passwordHash,
+                isActive: true,
+              }
+            : {
+                id: `usr_${empInStore.id}`,
+                email: empInStore.email,
+                isActive: true,
+                passwordHash,
+                role: { code: "EMPLOYEE", name: "Staff Employee", level: 10 },
+              },
+        });
+      }
     }
 
     // 5. Send updated credentials to employee via Email

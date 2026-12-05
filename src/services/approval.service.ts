@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
@@ -16,7 +17,11 @@ export interface CreateApprovalInput {
 export class ApprovalService {
   static async createRequest(user: AuthenticatedUser, data: CreateApprovalInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+
+    if (data.operationId) {
+      await assertRecordInOrg(db.operation, data.operationId, orgId, "Operation");
+    }
 
     const approval = await db.approvalRequest.create({
       data: {
@@ -64,7 +69,7 @@ export class ApprovalService {
     comment?: string
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     // RBAC validation: user must have approve permission or be at manager level
     const canApprove =
@@ -140,7 +145,7 @@ export class ApprovalService {
     filters: { status?: string; entityType?: string; operationId?: string } = {}
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const where: any = { organizationId: orgId };
     if (filters.status) where.status = filters.status;

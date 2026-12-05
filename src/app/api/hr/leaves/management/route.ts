@@ -1,7 +1,26 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
+import { db } from "@/lib/db";
 import { LeaveService } from "@/services/leave.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
+import { z } from "zod";
+
+const updatePolicySchema = z.object({
+  action: z.literal("UPDATE_POLICY"),
+  policyId: z.string().min(1),
+  annualAllowance: z.number().min(0).max(365).optional(),
+  monthlyLimit: z.number().min(0).max(31).nullable().optional(),
+  name: z.string().min(1).optional(),
+  description: z.string().nullable().optional(),
+  syncEmployeeBalances: z.boolean().optional(),
+});
+
+const adjustBalanceSchema = z.object({
+  action: z.literal("ADJUST_BALANCE"),
+  balanceId: z.string().min(1),
+  adjustment: z.number().min(-365).max(365),
+});
 
 function isAuthorized(user: any): boolean {
   if (user.roleLevel >= 70) return true;
@@ -20,13 +39,16 @@ export async function GET(req: NextRequest) {
       return errorResponse("Forbidden: Executive or HR privileges required", "FORBIDDEN", 403);
     }
 
-    const orgId = user.activeCompany?.id || user.employee?.organizationId || "org_nfvs_studio";
+    const orgId = resolveAuthorizedOrgId(user);
     const data = await LeaveService.getOrganizationManagementData(orgId);
 
     return successResponse(data);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Leave Management GET Error]:", error);
-    return errorResponse(error.message || "Failed to fetch leave management data", "INTERNAL_ERROR", 500);
+    return errorResponse("Failed to fetch leave management data", "INTERNAL_ERROR", 500);
   }
 }
 
@@ -41,34 +63,49 @@ export async function PATCH(req: NextRequest) {
       return errorResponse("Forbidden: Executive or HR privileges required", "FORBIDDEN", 403);
     }
 
-    const orgId = user.activeCompany?.id || user.employee?.organizationId || "org_nfvs_studio";
+    const orgId = resolveAuthorizedOrgId(user);
     const body = await req.json();
     const { action } = body;
 
-    // 1. Update Policy (increase/decrease default days or edit policy)
+    // 1. Update Policy (strictly scoped to organizationId)
     if (action === "UPDATE_POLICY") {
-      const { policyId, annualAllowance, monthlyLimit, name, description, syncEmployeeBalances } = body;
-      if (!policyId) return errorResponse("Policy ID is required", "BAD_REQUEST", 400);
+      const parse = updatePolicySchema.safeParse(body);
+      if (!parse.success) {
+        return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+      }
+      const policy = await db.leavePolicy.findUnique({ where: { id: parse.data.policyId }, select: { organizationId: true } });
+      if (!policy) return errorResponse("Leave policy not found", "NOT_FOUND", 404);
+      if (user.roleCode !== "SUPER_ADMIN" && policy.organizationId !== orgId) {
+        return errorResponse("Forbidden: Leave policy belongs to another organization", "FORBIDDEN", 403);
+      }
 
-      const updated = await LeaveService.updateLeavePolicy(policyId, {
-        annualAllowance: typeof annualAllowance === "number" ? annualAllowance : undefined,
-        monthlyLimit: typeof monthlyLimit === "number" ? monthlyLimit : undefined,
-        name,
-        description,
-        syncEmployeeBalances: !!syncEmployeeBalances,
+      const updated = await LeaveService.updateLeavePolicy(parse.data.policyId, {
+        annualAllowance: parse.data.annualAllowance,
+        monthlyLimit: parse.data.monthlyLimit,
+        name: parse.data.name,
+        description: parse.data.description,
+        syncEmployeeBalances: !!parse.data.syncEmployeeBalances,
       });
 
       return successResponse(updated);
     }
 
-    // 2. Adjust Individual Employee Balance (increase or decrease days)
+    // 2. Adjust Individual Employee Balance (strictly scoped to organizationId)
     if (action === "ADJUST_BALANCE") {
-      const { balanceId, adjustment } = body;
-      if (!balanceId || typeof adjustment !== "number") {
-        return errorResponse("Balance ID and adjustment number (+1, -1, etc.) are required", "BAD_REQUEST", 400);
+      const parse = adjustBalanceSchema.safeParse(body);
+      if (!parse.success) {
+        return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+      }
+      const balance = await db.leaveBalance.findUnique({
+        where: { id: parse.data.balanceId },
+        include: { employee: { select: { organizationId: true } } },
+      });
+      if (!balance) return errorResponse("Leave balance record not found", "NOT_FOUND", 404);
+      if (user.roleCode !== "SUPER_ADMIN" && balance.employee.organizationId !== orgId) {
+        return errorResponse("Forbidden: Employee leave balance belongs to another organization", "FORBIDDEN", 403);
       }
 
-      const updated = await LeaveService.adjustEmployeeBalance(balanceId, adjustment);
+      const updated = await LeaveService.adjustEmployeeBalance(parse.data.balanceId, parse.data.adjustment);
       return successResponse(updated);
     }
 
@@ -80,6 +117,9 @@ export async function PATCH(req: NextRequest) {
 
     return errorResponse("Invalid action specified", "BAD_REQUEST", 400);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Leave Management PATCH Error]:", error);
     return errorResponse(error.message || "Failed to process leave adjustment", "BAD_REQUEST", 400);
   }

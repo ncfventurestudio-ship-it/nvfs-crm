@@ -45,7 +45,6 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
   // 4. Authentication
   { key: "auth.allow_password_login", value: "true", category: "AUTHENTICATION", description: "Allow standard email and password authentication" },
   { key: "auth.require_2fa", value: "false", category: "AUTHENTICATION", description: "Mandate multi-factor authentication for all users" },
-  { key: "auth.allow_google_sso", value: "true", category: "AUTHENTICATION", description: "Enable Google Workspace single sign-on" },
   { key: "auth.allow_passkeys", value: "true", category: "AUTHENTICATION", description: "Enable WebAuthn biometric and security passkeys" },
   { key: "auth.force_reauth_sensitive", value: "true", category: "AUTHENTICATION", description: "Require password confirmation for high-risk mutations" },
 
@@ -116,22 +115,36 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
 ];
 
 export class SettingsService {
+  private static defaultsSeeded = false;
+  private static seedPromise: Promise<void> | null = null;
+
   /**
    * Initializes default system settings in the database if they do not already exist.
+   * Uses createMany({ skipDuplicates: true }) and in-memory single-flight memoization
+   * so cold starts execute 1 bulk insert instead of 60 sequential upserts per request.
    */
   static async seedDefaults() {
-    for (const setting of DEFAULT_SETTINGS) {
-      await db.systemSetting.upsert({
-        where: { key: setting.key },
-        update: {}, // keep existing value if present
-        create: {
-          key: setting.key,
-          value: setting.value,
-          category: setting.category,
-          description: setting.description,
-        },
-      });
-    }
+    if (this.defaultsSeeded) return;
+    if (this.seedPromise) return this.seedPromise;
+
+    this.seedPromise = (async () => {
+      try {
+        await db.systemSetting.createMany({
+          data: DEFAULT_SETTINGS.map((setting) => ({
+            key: setting.key,
+            value: setting.value,
+            category: setting.category,
+            description: setting.description,
+          })),
+          skipDuplicates: true,
+        });
+        this.defaultsSeeded = true;
+      } finally {
+        this.seedPromise = null;
+      }
+    })();
+
+    return this.seedPromise;
   }
 
   /**

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { enforceCompanyIsolation, TenantIsolationError } from "@/lib/scope-guard";
+import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { EmployeeOnboardingService } from "@/services/employee-onboarding.service";
 import { z } from "zod";
@@ -25,6 +27,12 @@ export async function POST(
     }
 
     const { id } = await params;
+    const target = await db.employee.findUnique({ where: { id }, select: { organizationId: true } });
+    if (!target) {
+      return errorResponse("Employee not found", "NOT_FOUND", 404);
+    }
+    enforceCompanyIsolation(user, target.organizationId);
+
     const body = await req.json().catch(() => ({}));
     const parse = approveSchema.safeParse(body);
 
@@ -42,7 +50,10 @@ export async function POST(
       employee: activatedEmployee,
     });
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Employee Approval Error]:", error);
-    return errorResponse(error.message || "Failed to approve employee", "INTERNAL_ERROR", 500);
+    return errorResponse("Failed to approve employee", "INTERNAL_ERROR", 500);
   }
 }

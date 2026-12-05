@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,13 +9,17 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type"); // RECEIVED or MADE
 
     if (isDbCircuitOpen()) {
-      return successResponse(AccountsStore.getPayments(orgId, type as any));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getPayments(orgId, type as any));
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -39,7 +43,8 @@ export async function GET(req: NextRequest) {
       return successResponse(payments);
     } catch (dbErr) {
       recordDbFailure(dbErr);
-      return successResponse(AccountsStore.getPayments(orgId, type as any));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getPayments(orgId, type as any));
+      return errorResponse("Failed to fetch payments", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Payments GET Error]:", error);
@@ -51,15 +56,24 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
-    const { invoiceId, amount, paymentDate, paymentMethod, reference, bankAccountId, notes, type } = body;
+    const { invoiceId, amount, paymentDate, paymentMethod, reference, bankAccountId, notes } = body;
+    const numericAmount = Number(amount);
 
     if (!invoiceId) return errorResponse("Invoice/Bill reference is required", "BAD_REQUEST", 400);
-    if (!amount || amount <= 0) return errorResponse("Valid payment amount is required", "BAD_REQUEST", 400);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return errorResponse("Valid positive payment amount is required", "BAD_REQUEST", 400);
+    }
 
     if (isDbCircuitOpen()) {
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
+      }
       const allInvoices = AccountsStore.getInvoices(orgId);
       const allBills = AccountsStore.getBills(orgId);
       const target = allInvoices.find((i) => i.id === invoiceId) || allBills.find((b) => b.id === invoiceId);
@@ -92,22 +106,23 @@ export async function POST(req: NextRequest) {
       });
 
       if (!invoice) {
-        // Check fallback store
-        const target = AccountsStore.getInvoices(orgId).find((i) => i.id === invoiceId);
-        if (target) {
-          const payment = AccountsStore.addPayment({
-            id: `pay_${orgId}_${Date.now()}`,
-            organizationId: orgId,
-            invoiceId,
-            clientId: target.clientId || null,
-            amount: Number(amount),
-            paymentDate: paymentDate || new Date().toISOString().split("T")[0],
-            paymentMethod: paymentMethod || "BANK_TRANSFER",
-            reference: reference || `PAY-${Date.now().toString().slice(-6)}`,
-            status: "COMPLETED",
-            createdAt: new Date().toISOString(),
-          });
-          return successResponse(payment, 201);
+        if (isOfflineDevAuthEnabled()) {
+          const target = AccountsStore.getInvoices(orgId).find((i) => i.id === invoiceId);
+          if (target) {
+            const payment = AccountsStore.addPayment({
+              id: `pay_${orgId}_${Date.now()}`,
+              organizationId: orgId,
+              invoiceId,
+              clientId: target.clientId || null,
+              amount: numericAmount,
+              paymentDate: paymentDate || new Date().toISOString().split("T")[0],
+              paymentMethod: paymentMethod || "BANK_TRANSFER",
+              reference: reference || `PAY-${Date.now().toString().slice(-6)}`,
+              status: "COMPLETED",
+              createdAt: new Date().toISOString(),
+            });
+            return successResponse(payment, 201);
+          }
         }
         return errorResponse("Invoice/Bill record not found", "NOT_FOUND", 404);
       }
@@ -117,7 +132,7 @@ export async function POST(req: NextRequest) {
       if (isCustomerPayment) {
         const payment = await AccountsService.recordCustomerPayment(user, {
           invoiceId,
-          amount,
+          amount: numericAmount,
           paymentDate,
           paymentMethod: paymentMethod || "BANK_TRANSFER",
           reference,
@@ -126,46 +141,57 @@ export async function POST(req: NextRequest) {
         });
         return successResponse(payment, 201);
       } else {
-        const newPaidAmount = invoice.paidAmount + amount;
+        if (numericAmount > invoice.balance + 0.01) {
+          return errorResponse(`Payment amount cannot exceed remaining balance (${invoice.balance})`, "BAD_REQUEST", 400);
+        }
+        const newPaidAmount = invoice.paidAmount + numericAmount;
         const newBalance = Math.max(0, invoice.total - newPaidAmount);
         const newStatus = newBalance === 0 ? "PAID" : "PARTIALLY_PAID";
         const paymentRef = reference || `PAY-VEN-${Date.now().toString().slice(-6)}`;
 
-        const payment = await db.payment.create({
-          data: {
-            organizationId: orgId,
-            paymentReference: paymentRef,
-            invoiceId: invoice.id,
-            vendorId: invoice.vendorId,
-            amount,
-            currency: invoice.currency,
-            paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
-            paymentMethod: paymentMethod || "BANK_TRANSFER",
-            transactionRef: reference,
-            notes,
-            status: "COMPLETED",
-            recordedById: user.employee?.id || "",
-          },
-        });
-
-        await db.invoice.update({
-          where: { id: invoice.id },
-          data: {
-            paidAmount: newPaidAmount,
-            balance: newBalance,
-            status: newStatus,
-          },
-        });
+        const [payment] = await db.$transaction([
+          db.payment.create({
+            data: {
+              organizationId: orgId,
+              paymentReference: paymentRef,
+              invoiceId: invoice.id,
+              vendorId: invoice.vendorId,
+              amount: numericAmount,
+              currency: invoice.currency,
+              paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+              paymentMethod: paymentMethod || "BANK_TRANSFER",
+              transactionRef: reference,
+              notes,
+              status: "COMPLETED",
+              recordedById: user.employee?.id || "",
+            },
+          }),
+          db.invoice.update({
+            where: { id: invoice.id },
+            data: {
+              paidAmount: newPaidAmount,
+              balance: newBalance,
+              status: newStatus,
+            },
+          }),
+        ]);
 
         return successResponse(payment, 201);
       }
-    } catch (dbErr) {
+    } catch (dbErr: any) {
+      if (dbErr?.message?.includes("Forbidden") || dbErr?.message?.includes("exceed") || dbErr?.message?.includes("not found")) {
+        const status = dbErr.message.includes("Forbidden") ? 403 : 400;
+        return errorResponse(dbErr.message, status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
+      }
       recordDbFailure(dbErr);
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Failed to record payment", "INTERNAL_ERROR", 500);
+      }
       const fallbackPay = AccountsStore.addPayment({
         id: `pay_${orgId}_${Date.now()}`,
         organizationId: orgId,
         invoiceId,
-        amount: Number(amount),
+        amount: numericAmount,
         paymentDate: paymentDate || new Date().toISOString().split("T")[0],
         paymentMethod: paymentMethod || "BANK_TRANSFER",
         reference: reference || `PAY-${Date.now().toString().slice(-6)}`,

@@ -21,17 +21,17 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, password } = parseResult.data;
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+    const ip = RateLimiter.extractClientIp(req.headers);
 
-    // Rate Limiting & Account Protection (P0 requirement 1.5)
-    const rateCheck = RateLimiter.checkLoginRateLimit(ip, email);
+    // Rate Limiting & Account Protection (P0 requirement 1.5 - DB-backed)
+    const rateCheck = await RateLimiter.checkLoginRateLimitAsync(ip, email);
     if (rateCheck.limited) {
       await AuditService.logMutation({
-        actorId: "system",
+        actorId: null,
         action: "AUTH_RATE_LIMIT_EXCEEDED",
         entity: "User",
         entityId: email,
-        metadata: { ip, retryAfter: rateCheck.retryAfterSeconds },
+        metadata: { actor: "system", ip, retryAfter: rateCheck.retryAfterSeconds },
         ipAddress: ip,
         userAgent: req.headers.get("user-agent") || "Browser",
       }).catch(() => {});
@@ -55,13 +55,13 @@ export async function POST(req: NextRequest) {
 
     const user = await AuthService.verifyCredentials(email, password);
     if (!user) {
-      RateLimiter.recordFailedLogin(ip, email);
+      await RateLimiter.recordFailedLoginAsync(ip, email);
       await AuditService.logMutation({
-        actorId: "system",
+        actorId: null,
         action: "AUTH_LOGIN_FAILED",
         entity: "User",
         entityId: email,
-        metadata: { ip, reason: "invalid_credentials" },
+        metadata: { actor: "system", ip, reason: "invalid_credentials" },
         ipAddress: ip,
         userAgent: req.headers.get("user-agent") || "Browser",
       }).catch(() => {});
@@ -73,7 +73,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    RateLimiter.recordSuccessfulLogin(email);
+    await RateLimiter.recordSuccessfulLoginAsync(email);
+
+    // Revoke any pre-existing session cookie to prevent session fixation
+    const existingToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    if (existingToken && existingToken.startsWith("sess_")) {
+      await SessionManager.revokeSession(existingToken).catch(() => {});
+    }
 
     // Explicitly set active company context cookie to guarantee immediate tenant isolation
     const companyId = user.activeCompany?.id || user.employee?.organizationId;
@@ -97,7 +103,7 @@ export async function POST(req: NextRequest) {
       entityId: user.id,
       newValue: { email: user.email, role: user.roleCode, companyId },
       metadata: { source: "login_route" },
-      ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
+      ipAddress: ip,
       userAgent: req.headers.get("user-agent") || "Browser",
     }).catch(() => {});
 

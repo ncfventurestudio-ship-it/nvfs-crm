@@ -123,24 +123,25 @@ export default function LeavesPage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      // 1. Fetch My Leaves
-      const myRes = await fetch("/api/hr/leaves?scope=my");
-      const myData = await myRes.json();
+      const [myRes, teamRes, allRes] = await Promise.all([
+        fetch("/api/hr/leaves?scope=my"),
+        fetch("/api/hr/leaves?scope=team"),
+        fetch("/api/hr/leaves?scope=all"),
+      ]);
+
+      const [myData, teamData, allData] = await Promise.all([
+        myRes.json(),
+        teamRes.json(),
+        allRes.json(),
+      ]);
+
       if (myData.success) {
         setBalances(myData.data.balances || []);
         setMyRequests(myData.data.requests || []);
       }
-
-      // 2. Fetch Team Leaves
-      const teamRes = await fetch("/api/hr/leaves?scope=team");
-      const teamData = await teamRes.json();
       if (teamData.success) {
         setTeamRequests(teamData.data.requests || []);
       }
-
-      // 3. Fetch Organization Leaves / Policies
-      const allRes = await fetch("/api/hr/leaves?scope=all");
-      const allData = await allRes.json();
       if (allData.success) {
         setAllPolicies(allData.data.policies || []);
       }

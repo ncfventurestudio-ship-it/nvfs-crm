@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
-import { getAuthorizedScope } from "@/lib/scope-guard";
+import { getAuthorizedScope, resolveAuthorizedOrgId } from "@/lib/scope-guard";
 
 export async function GET(req: NextRequest) {
   try {
@@ -10,18 +10,34 @@ export async function GET(req: NextRequest) {
     if (!user || !user.employee) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { searchParams } = new URL(req.url);
     const requestedScope = searchParams.get("scope") || "SELF";
     const scopeFilter = await getAuthorizedScope(user, "tasks.task");
 
     let whereClause: any = {
-      organizationId: user.employee.organizationId,
+      organizationId: orgId,
     };
 
-    if (requestedScope === "TEAM" && scopeFilter.subordinateIds) {
+    const isDeptOrWide =
+      scopeFilter.scope === "DEPARTMENT" ||
+      scopeFilter.scope === "BUSINESS_UNIT" ||
+      scopeFilter.scope === "COMPANY" ||
+      scopeFilter.scope === "GLOBAL" ||
+      scopeFilter.scope === "ORGANIZATION";
+
+    if (
+      requestedScope === "TEAM" &&
+      scopeFilter.scope !== "SELF" &&
+      scopeFilter.subordinateIds
+    ) {
       whereClause.assigneeId = { in: scopeFilter.subordinateIds };
-    } else if (requestedScope === "DEPARTMENT" && scopeFilter.departmentId) {
+    } else if (
+      requestedScope === "DEPARTMENT" &&
+      isDeptOrWide &&
+      scopeFilter.departmentId
+    ) {
       whereClause.departmentId = scopeFilter.departmentId;
     } else {
       whereClause.assigneeId = user.employee.id;

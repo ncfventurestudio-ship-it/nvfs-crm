@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,10 +9,14 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     if (isDbCircuitOpen()) {
-      return successResponse(AccountsStore.getCustomers(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getCustomers(orgId));
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -69,7 +73,8 @@ export async function GET(req: NextRequest) {
       return successResponse(profiles);
     } catch (dbErr) {
       recordDbFailure(dbErr);
-      return successResponse(AccountsStore.getCustomers(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getCustomers(orgId));
+      return errorResponse("Failed to fetch customers", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Customers GET Error]:", error);
@@ -81,6 +86,9 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
@@ -91,6 +99,9 @@ export async function POST(req: NextRequest) {
     const code = `CLI-${Date.now().toString().slice(-4)}`;
 
     if (isDbCircuitOpen()) {
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
+      }
       const newCustomer = AccountsStore.addCustomer({
         id: `cust_${orgId}_${Date.now()}`,
         organizationId: orgId,
@@ -129,6 +140,9 @@ export async function POST(req: NextRequest) {
       return successResponse(customer, 201);
     } catch (dbErr) {
       recordDbFailure(dbErr);
+      if (!isOfflineDevAuthEnabled()) {
+        return errorResponse("Failed to create customer", "INTERNAL_ERROR", 500);
+      }
       const fallbackCustomer = AccountsStore.addCustomer({
         id: `cust_${orgId}_${Date.now()}`,
         organizationId: orgId,

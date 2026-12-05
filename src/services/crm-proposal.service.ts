@@ -32,9 +32,10 @@ export class CrmProposalService {
    */
   static async getProposals(user: AuthenticatedUser, filters: { clientId?: string; opportunityId?: string }) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const where: any = {
-      organizationId: user.employee.organizationId,
+      organizationId: orgId,
       type: "PROPOSAL",
     };
     if (filters.clientId) where.clientId = filters.clientId;
@@ -85,10 +86,25 @@ export class CrmProposalService {
    */
   static async createProposal(user: AuthenticatedUser, data: CreateProposalInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const client = await db.client.findUnique({ where: { id: data.clientId } });
     if (!client || client.organizationId !== orgId) throw new Error("Client account not found or unauthorized");
+
+    if (data.opportunityId) {
+      const opp = await db.opportunity.findFirst({
+        where: { id: data.opportunityId, organizationId: orgId },
+        select: { id: true },
+      });
+      if (!opp) throw new Error("Opportunity not found in active organization");
+    }
+    if (data.contactId) {
+      const contact = await db.contact.findFirst({
+        where: { id: data.contactId, client: { organizationId: orgId } },
+        select: { id: true },
+      });
+      if (!contact) throw new Error("Contact not found in active organization");
+    }
 
     // Calculate line items and totals
     let subtotal = 0;
@@ -190,9 +206,11 @@ export class CrmProposalService {
     activityId: string,
     user: AuthenticatedUser,
     newStatus: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "SENT" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "CANCELLED",
-    statusNotes?: string
+    statusNotes?: string,
+    clientId?: string
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const activity = await db.crmActivity.findUnique({
       where: { id: activityId },
@@ -200,7 +218,17 @@ export class CrmProposalService {
     });
 
     if (!activity || activity.type !== "PROPOSAL") throw new Error("Proposal not found");
-    if (activity.organizationId !== user.employee.organizationId) throw new Error("Unauthorized");
+    if (activity.organizationId !== orgId) throw new Error("Unauthorized");
+    if (clientId && activity.clientId !== clientId) {
+      throw new Error("Proposal does not belong to the specified client");
+    }
+
+    if (newStatus === "APPROVED") {
+      const approverRoles = ["SUPER_ADMIN", "CHAIRPERSON", "CEO", "ADMIN", "CFO", "CMO", "COO", "DEPARTMENT_HEAD"];
+      if (!approverRoles.includes(user.roleCode) && !user.permissions.includes("proposal.approve")) {
+        throw new Error("Forbidden: You do not have permission to approve proposals");
+      }
+    }
 
     let meta: any = {};
     try {

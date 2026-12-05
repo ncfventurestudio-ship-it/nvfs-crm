@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isInventoryAuthorized } from "@/lib/auth";
 import { InventoryService } from "@/services/inventory.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -7,6 +7,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, false)) {
+      return errorResponse("Forbidden: Inventory access required", "FORBIDDEN", 403);
+    }
 
     const data = await InventoryService.getOverviewKpis(user);
     return successResponse(data);

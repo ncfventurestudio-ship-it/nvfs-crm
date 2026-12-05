@@ -17,11 +17,13 @@ export async function POST(
     }
 
     const { id } = await params;
-    const result = await PayrollService.calculatePeriod(id, user.id);
+    const actorOrgId = user.activeCompany?.id || user.employee.organizationId;
+    const result = await PayrollService.calculatePeriod(id, user.id, actorOrgId, user.roleCode === "SUPER_ADMIN");
 
     return successResponse(result);
   } catch (error: any) {
     console.error("[Payroll Calculate Error]:", error);
-    return errorResponse(error.message || "Failed to calculate payroll", "BAD_REQUEST", 400);
+    const status = error.message?.includes("Access Denied") ? 403 : 400;
+    return errorResponse(error.message || "Failed to calculate payroll", status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
   }
 }

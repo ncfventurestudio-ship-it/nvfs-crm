@@ -86,6 +86,12 @@ export class NotificationService {
    * Marks a specific notification as read
    */
   static async markAsRead(notificationId: string, userId: string) {
+    const existing = await db.notification.findFirst({
+      where: { id: notificationId, userId },
+    });
+    if (!existing) {
+      throw new Error("Notification not found");
+    }
     const res = await db.notification.update({
       where: { id: notificationId },
       data: {

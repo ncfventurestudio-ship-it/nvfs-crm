@@ -20,76 +20,87 @@ interface CacheItem<T> {
   cachedAt: number;
 }
 
-const CACHE_TTL_MS = 60 * 1000; // 60 seconds fresh cache on client
+const CACHE_TTL_MS = 60 * 1000; // 60 seconds fresh cache on client per org
 
-let employeesCache: CacheItem<CrmEmployeeOption[]> | null = null;
-let inFlightEmployeesPromise: Promise<CrmEmployeeOption[]> | null = null;
+const employeesCache = new Map<string, CacheItem<CrmEmployeeOption[]>>();
+const inFlightEmployees = new Map<string, Promise<CrmEmployeeOption[]>>();
 
-let clientsCache: CacheItem<CrmClientOption[]> | null = null;
-let inFlightClientsPromise: Promise<CrmClientOption[]> | null = null;
+const clientsCache = new Map<string, CacheItem<CrmClientOption[]>>();
+const inFlightClients = new Map<string, Promise<CrmClientOption[]>>();
 
 /**
- * Retrieves CRM employee options with in-memory client caching and concurrent request deduplication.
+ * Retrieves CRM employee options with per-org client caching and concurrent deduplication.
  */
-export async function fetchCrmEmployees(): Promise<CrmEmployeeOption[]> {
+export async function fetchCrmEmployees(organizationId?: string): Promise<CrmEmployeeOption[]> {
+  const key = organizationId || "__active__";
   const now = Date.now();
-  if (employeesCache && now - employeesCache.cachedAt < CACHE_TTL_MS) {
-    return employeesCache.data;
+  const cached = employeesCache.get(key);
+  if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+    return cached.data;
   }
 
-  if (inFlightEmployeesPromise) {
-    return inFlightEmployeesPromise;
-  }
+  const existing = inFlightEmployees.get(key);
+  if (existing) return existing;
 
-  inFlightEmployeesPromise = (async () => {
+  const promise = (async () => {
     try {
-      const res = await fetch("/api/employees?limit=100&lite=true");
+      const url = organizationId
+        ? `/api/employees?limit=200&lite=true&organizationId=${encodeURIComponent(organizationId)}`
+        : "/api/employees?limit=200&lite=true";
+      const res = await fetch(url, {
+        headers: organizationId ? { "x-company-id": organizationId } : {},
+      });
       if (!res.ok) return [];
       const json = await res.json();
       const list: CrmEmployeeOption[] = json.data?.employees || [];
-      employeesCache = { data: list, cachedAt: Date.now() };
+      employeesCache.set(key, { data: list, cachedAt: Date.now() });
       return list;
     } catch (err) {
       console.error("[CrmCache] Failed to fetch employees:", err);
       return [];
     } finally {
-      inFlightEmployeesPromise = null;
+      inFlightEmployees.delete(key);
     }
   })();
 
-  return inFlightEmployeesPromise;
+  inFlightEmployees.set(key, promise);
+  return promise;
 }
 
 /**
- * Retrieves CRM client options with in-memory client caching and concurrent request deduplication.
+ * Retrieves CRM client options with per-org client caching and concurrent deduplication.
  */
-export async function fetchCrmClients(): Promise<CrmClientOption[]> {
+export async function fetchCrmClients(organizationId?: string): Promise<CrmClientOption[]> {
+  const key = organizationId || "__active__";
   const now = Date.now();
-  if (clientsCache && now - clientsCache.cachedAt < CACHE_TTL_MS) {
-    return clientsCache.data;
+  const cached = clientsCache.get(key);
+  if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+    return cached.data;
   }
 
-  if (inFlightClientsPromise) {
-    return inFlightClientsPromise;
-  }
+  const existing = inFlightClients.get(key);
+  if (existing) return existing;
 
-  inFlightClientsPromise = (async () => {
+  const promise = (async () => {
     try {
-      const res = await fetch("/api/crm/clients?limit=100&lite=true");
+      const res = await fetch("/api/crm/clients?limit=200&lite=true", {
+        headers: organizationId ? { "x-company-id": organizationId } : {},
+      });
       if (!res.ok) return [];
       const json = await res.json();
       const list: CrmClientOption[] = json.data?.clients || [];
-      clientsCache = { data: list, cachedAt: Date.now() };
+      clientsCache.set(key, { data: list, cachedAt: Date.now() });
       return list;
     } catch (err) {
       console.error("[CrmCache] Failed to fetch clients:", err);
       return [];
     } finally {
-      inFlightClientsPromise = null;
+      inFlightClients.delete(key);
     }
   })();
 
-  return inFlightClientsPromise;
+  inFlightClients.set(key, promise);
+  return promise;
 }
 
 /**
@@ -97,11 +108,11 @@ export async function fetchCrmClients(): Promise<CrmClientOption[]> {
  */
 export function invalidateClientCrmCache(type?: "employees" | "clients") {
   if (!type || type === "employees") {
-    employeesCache = null;
-    inFlightEmployeesPromise = null;
+    employeesCache.clear();
+    inFlightEmployees.clear();
   }
   if (!type || type === "clients") {
-    clientsCache = null;
-    inFlightClientsPromise = null;
+    clientsCache.clear();
+    inFlightClients.clear();
   }
 }

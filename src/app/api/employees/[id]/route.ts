@@ -29,13 +29,11 @@ export async function GET(
 
     const { id } = await params;
 
-    // Check hierarchical access
-    try {
-      const allowed = await RbacService.canAccessEmployee(user, id);
-      if (!allowed) {
-        return errorResponse("Forbidden: You do not have permission to view this employee", "FORBIDDEN", 403);
-      }
-    } catch {}
+    // Check hierarchical & tenant access (never swallow error)
+    const allowed = await RbacService.canAccessEmployee(user, id);
+    if (!allowed) {
+      return errorResponse("Forbidden: You do not have permission to view this employee", "FORBIDDEN", 403);
+    }
 
     let employee: any = null;
     let activityLogs: any[] = [];
@@ -116,26 +114,31 @@ export async function GET(
     }
 
     if (!employee) {
-      const stored =
-        EmployeeStore.getById(id) ||
-        EmployeeStore.findByEmailOrNumber(id) ||
-        getOfflinePersonaEmployee(id);
-      if (stored) {
-        return successResponse({
-          employee: {
-            ...stored,
-            directReports: [],
-            documents: stored.documents || [],
-            profile: {
-              dateOfBirth: null,
-              aadhaarNumber: null,
-              personalEmail: stored.email,
-              currentAddress: stored.location,
-              country: "India",
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (isIsolatedDevAllowed) {
+        const stored =
+          EmployeeStore.getById(id) ||
+          EmployeeStore.findByEmailOrNumber(id) ||
+          getOfflinePersonaEmployee(id);
+        if (stored) {
+          return successResponse({
+            employee: {
+              ...stored,
+              directReports: [],
+              documents: stored.documents || [],
+              profile: {
+                dateOfBirth: null,
+                aadhaarNumber: null,
+                personalEmail: stored.email,
+                currentAddress: stored.location,
+                country: "India",
+              },
             },
-          },
-          activityLogs: [],
-        });
+            activityLogs: [],
+          });
+        }
       }
       return errorResponse("Employee not found", "NOT_FOUND", 404);
     }
@@ -180,8 +183,28 @@ export async function PATCH(
 
     // Block 2: Multi-company tenant scoping (cross-company mutation prevented)
     const userOrgId = user.activeCompany?.id || user.employee?.organizationId;
-    if (user.roleCode !== "SUPER_ADMIN" && previous.organizationId && userOrgId && previous.organizationId !== userOrgId) {
+    if (user.roleCode !== "SUPER_ADMIN" && previous.organizationId && (!userOrgId || previous.organizationId !== userOrgId)) {
       return errorResponse("Forbidden: You cannot modify employee records of another company", "FORBIDDEN", 403);
+    }
+
+    // Validate departmentId and managerId belong to the same organization
+    if (body.departmentId) {
+      const dept = await db.department.findFirst({
+        where: { id: String(body.departmentId), organizationId: previous.organizationId },
+        select: { id: true },
+      });
+      if (!dept) {
+        return errorResponse("Forbidden: Department does not belong to target organization", "FORBIDDEN", 403);
+      }
+    }
+    if (body.managerId) {
+      const mgr = await db.employee.findFirst({
+        where: { id: String(body.managerId), organizationId: previous.organizationId },
+        select: { id: true },
+      });
+      if (!mgr) {
+        return errorResponse("Forbidden: Manager does not belong to target organization", "FORBIDDEN", 403);
+      }
     }
 
     let newEmail = previous.email;

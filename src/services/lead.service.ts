@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 import { EventBusService } from "./event-bus.service";
-import { buildCrmScopeFilter, parseCrmDateRange } from "@/lib/crm-query";
+import { buildCrmScopeFilter, canAccessCrmRecord, parseCrmDateRange } from "@/lib/crm-query";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 
 export interface CreateLeadInput {
   firstName: string;
@@ -65,9 +66,7 @@ export function invalidateLeadCache(organizationId?: string) {
 
 export class LeadService {
   static getOrgId(user: AuthenticatedUser): string {
-    const id = user.activeCompany?.id || user.employee?.organizationId;
-    if (!id) throw new Error("Authenticated user has no associated organization");
-    return id;
+    return resolveAuthorizedOrgId(user);
   }
 
   static isExecutive(user: AuthenticatedUser): boolean {
@@ -132,11 +131,11 @@ export class LeadService {
         ...(where.AND || []),
         {
           OR: [
-            { firstName: { contains: clean, mode: "insensitive" } },
-            { lastName: { contains: clean, mode: "insensitive" } },
-            { companyName: { contains: clean, mode: "insensitive" } },
-            { email: { contains: clean, mode: "insensitive" } },
-            { phone: { contains: clean, mode: "insensitive" } },
+            { firstName: { contains: clean } },
+            { lastName: { contains: clean } },
+            { companyName: { contains: clean } },
+            { email: { contains: clean } },
+            { phone: { contains: clean } },
           ],
         },
       ];
@@ -252,6 +251,9 @@ export class LeadService {
     if (lead.organizationId !== userOrgId) {
       throw new Error("Unauthorized: Lead belongs to another organization");
     }
+    if (!(await canAccessCrmRecord(user, lead.ownerId))) {
+      throw new Error("Unauthorized: You do not have permission to view this lead");
+    }
 
     return lead;
   }
@@ -261,6 +263,9 @@ export class LeadService {
    */
   static async createLead(user: AuthenticatedUser, data: CreateLeadInput) {
     const orgId = this.getOrgId(user);
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, orgId, "Lead owner");
+    }
     const ownerId = data.ownerId || user.employee?.id || user.id;
 
     const lead = await db.lead.create({
@@ -344,6 +349,12 @@ export class LeadService {
     const userOrgId = this.getOrgId(user);
     if (existing.organizationId !== userOrgId) {
       throw new Error("Unauthorized");
+    }
+    if (!(await canAccessCrmRecord(user, existing.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to update this lead");
+    }
+    if (data.ownerId) {
+      await assertRecordInOrg(db.employee, data.ownerId, userOrgId, "Lead owner");
     }
     if ((existing.status as string) === "CONVERTED" && data.status && data.status !== "CONVERTED") {
       throw new Error("Cannot modify status of an already converted lead");
@@ -487,6 +498,9 @@ export class LeadService {
     const lead = await db.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new Error("Lead not found");
     if (lead.organizationId !== userOrgId) throw new Error("Unauthorized");
+    if (!(await canAccessCrmRecord(user, lead.ownerId))) {
+      throw new Error("Forbidden: You do not have permission to convert this lead");
+    }
     if (lead.status === "CONVERTED") throw new Error("This lead is already converted.");
 
     const orgId = lead.organizationId;

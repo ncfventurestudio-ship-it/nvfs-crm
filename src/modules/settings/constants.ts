@@ -83,12 +83,12 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     key: "authentication",
     label: "Authentication & 2FA",
-    description: "Multi-factor authentication (2FA), Google SSO, Passkeys/WebAuthn, and login methods",
+    description: "Multi-factor authentication (2FA), Passkeys/WebAuthn, and corporate credential login policies",
     group: "SECURITY",
     iconName: "KeyRound",
     minRoleLevel: 80,
     allowedRoles: ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CTO"],
-    keywords: ["auth", "2fa", "sso", "google", "passkeys", "webauthn", "mfa", "backup codes", "session duration"],
+    keywords: ["auth", "2fa", "passkeys", "webauthn", "mfa", "backup codes", "session duration"],
   },
 
   // OPERATIONS
@@ -214,13 +214,13 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   // DEVELOPER & INFRASTRUCTURE
   {
     key: "integrations",
-    label: "Connected Apps & OAuth",
-    description: "Third-party integrations (Slack, GitHub, Stripe, Google Workspace), sync logs, and health",
+    label: "Connected Apps & Webhooks",
+    description: "Third-party integrations (Slack, GitHub, Stripe), sync logs, and health",
     group: "DEVELOPER",
     iconName: "Plug",
     minRoleLevel: 80,
     allowedRoles: ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CTO"],
-    keywords: ["integrations", "slack", "github", "stripe", "google", "oauth", "sync", "connected apps"],
+    keywords: ["integrations", "slack", "github", "stripe", "sync", "connected apps"],
   },
   {
     key: "developer",

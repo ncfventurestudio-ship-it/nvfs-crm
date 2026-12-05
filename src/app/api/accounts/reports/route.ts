@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized } from "@/lib/auth";
 import { AccountsReportsService } from "@/services/accounts-reports.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -7,6 +7,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
 
     const { searchParams } = new URL(req.url);
     const reportType = searchParams.get("type") || "PROFIT_LOSS";

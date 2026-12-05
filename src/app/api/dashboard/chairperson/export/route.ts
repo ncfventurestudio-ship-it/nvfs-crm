@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { ExecutiveDashboardService, ExecutiveDashboardFilters } from "@/services/executive-dashboard.service";
 import { errorResponse } from "@/lib/api-response";
+import { csvCell, CSV_SECURITY_HEADERS } from "@/lib/csv-safe";
 
 export const dynamic = "force-dynamic";
 
@@ -22,20 +23,27 @@ export async function GET(req: NextRequest) {
 
     if (format === "csv") {
       const rows: string[] = [];
-      rows.push(`"CHAIRPERSON STRATEGIC REPORT - ${data.organizationName.replace(/"/g, '""')}"`);
-      rows.push(`"As of: ${new Date(data.asOf).toLocaleString("en-IN")}"`);
+      rows.push(csvCell(`CHAIRPERSON STRATEGIC REPORT - ${data.organizationName}`));
+      rows.push(csvCell(`As of: ${new Date(data.asOf).toLocaleString("en-IN")}`));
       rows.push("");
       rows.push('"--- STRATEGIC KPIS ---"');
       rows.push('"Metric","Current (INR)","Previous (INR)","Growth (%)"');
-      rows.push(`"Revenue","${data.kpis.revenue.current}","${data.kpis.revenue.previous}","${data.kpis.revenue.growthPercent}%"`);
-      rows.push(`"Operating Profit","${data.kpis.profit.current}","${data.kpis.profit.previous}","${data.kpis.profit.growthPercent}%"`);
-      rows.push(`"Expenses","${data.kpis.expenses.current}","${data.kpis.expenses.previous}","${data.kpis.expenses.changePercent}%"`);
-      rows.push(`"Strategic Capital Commitments","${data.kpis.strategicCommitments}","N/A","N/A"`);
+      rows.push([csvCell("Revenue"), csvCell(data.kpis.revenue.current), csvCell(data.kpis.revenue.previous), csvCell(`${data.kpis.revenue.growthPercent}%`)].join(","));
+      rows.push([csvCell("Operating Profit"), csvCell(data.kpis.profit.current), csvCell(data.kpis.profit.previous), csvCell(`${data.kpis.profit.growthPercent}%`)].join(","));
+      rows.push([csvCell("Expenses"), csvCell(data.kpis.expenses.current), csvCell(data.kpis.expenses.previous), csvCell(`${data.kpis.expenses.changePercent}%`)].join(","));
+      rows.push([csvCell("Strategic Capital Commitments"), csvCell(data.kpis.strategicCommitments), csvCell("N/A"), csvCell("N/A")].join(","));
       rows.push("");
       rows.push('"--- MAJOR STRATEGIC PROJECTS ---"');
       rows.push('"Project","Client","Sponsor","Status","Progress","Budget (INR)"');
       data.strategicProjects.forEach((p) => {
-        rows.push(`"${p.name.replace(/"/g, '""')}","${p.client.replace(/"/g, '""')}","${p.sponsor}","${p.status}","${p.progress}%","${p.budget}"`);
+        rows.push([
+          csvCell(p.name),
+          csvCell(p.client),
+          csvCell(p.sponsor),
+          csvCell(p.status),
+          csvCell(`${p.progress}%`),
+          csvCell(p.budget),
+        ].join(","));
       });
 
       const csvContent = rows.join("\n");
@@ -46,6 +54,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${filename}"`,
+          ...CSV_SECURITY_HEADERS,
         },
       });
     }
@@ -56,6 +65,7 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        ...CSV_SECURITY_HEADERS,
       },
     });
   } catch (error: any) {

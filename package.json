@@ -7,9 +7,12 @@
     "build": "prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx tsx scripts/verify-auth-security.ts && npx tsx scripts/verify-rbac-matrix.ts",
+    "test": "npx tsx scripts/verify-auth-security.ts && npx tsx scripts/verify-rbac-matrix.ts && npx tsx scripts/verify-idor-isolation.ts && npx tsx scripts/verify-file-security.ts && npx tsx scripts/verify-regression.ts",
     "test:security": "npx tsx scripts/verify-auth-security.ts",
-    "test:rbac": "npx tsx scripts/verify-rbac-matrix.ts"
+    "test:rbac": "npx tsx scripts/verify-rbac-matrix.ts",
+    "test:idor": "npx tsx scripts/verify-idor-isolation.ts",
+    "test:files": "npx tsx scripts/verify-file-security.ts",
+    "test:regression": "npx tsx scripts/verify-regression.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
@@ -17,12 +20,12 @@
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "lucide-react": "^1.43.0",
-    "next": "16.3.4",
-    "nodemailer": "^10.0.15",
+    "next": "^16.5.0",
+    "nodemailer": "^10.6.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "tailwind-merge": "^3.6.0",
-    "zod": "^4.5.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -32,7 +35,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.4",
+    "eslint-config-next": "^16.5.0",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "typescript": "^5"

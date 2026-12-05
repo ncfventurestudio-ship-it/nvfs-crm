@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isHrOrAdmin } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
+import { resolveSafeEmployeeDocPath } from "@/lib/file-security";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { EmployeeOnboardingService } from "@/services/employee-onboarding.service";
 import { db } from "@/lib/db";
 import { z } from "zod";
 import fs from "fs/promises";
-import path from "path";
 
 const verifySchema = z.object({
   status: z.enum(["VERIFIED", "REJECTED"]),
@@ -22,13 +23,29 @@ export async function PATCH(
       return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
     }
 
-    // Must be HR, Super Admin, Admin, or CEO to verify documents
-    const canVerify = ["SUPER_ADMIN", "ADMIN", "CEO", "HR"].includes(user.roleCode);
-    if (!canVerify) {
+    if (!isHrOrAdmin(user)) {
       return errorResponse("Forbidden: Only HR or Admins can verify documents", "FORBIDDEN", 403);
     }
 
-    const { docId } = await params;
+    const { id, docId } = await params;
+    const targetEmp = await db.employee.findUnique({
+      where: { id },
+      select: { id: true, organizationId: true },
+    });
+    if (!targetEmp) {
+      return errorResponse("Employee not found", "NOT_FOUND", 404);
+    }
+    if (user.roleCode !== "SUPER_ADMIN" && targetEmp.organizationId !== resolveAuthorizedOrgId(user)) {
+      return errorResponse("Forbidden: Cross-company document verification denied", "FORBIDDEN", 403);
+    }
+
+    const existingDoc = await db.employeeDocument.findFirst({
+      where: { id: docId, employeeId: id },
+    });
+    if (!existingDoc) {
+      return errorResponse("Document not found for this employee", "NOT_FOUND", 404);
+    }
+
     const body = await req.json();
     const parse = verifySchema.safeParse(body);
 
@@ -64,16 +81,34 @@ export async function DELETE(
     }
 
     const { id, docId } = await params;
+    const isSelf = user.employee?.id === id;
+    if (!isSelf && !isHrOrAdmin(user)) {
+      return errorResponse("Forbidden: You do not have permission to delete this document", "FORBIDDEN", 403);
+    }
 
-    const existingDoc = await db.employeeDocument.findUnique({
+    const targetEmp = await db.employee.findUnique({
+      where: { id },
+      select: { id: true, organizationId: true },
+    });
+    if (!targetEmp) {
+      return errorResponse("Employee not found", "NOT_FOUND", 404);
+    }
+    if (user.roleCode !== "SUPER_ADMIN" && targetEmp.organizationId !== resolveAuthorizedOrgId(user)) {
+      return errorResponse("Forbidden: Cross-company document deletion denied", "FORBIDDEN", 403);
+    }
+
+    const existingDoc = await db.employeeDocument.findFirst({
       where: { id: docId, employeeId: id },
     });
+    if (!existingDoc) {
+      return errorResponse("Document not found", "NOT_FOUND", 404);
+    }
 
-    if (existingDoc && existingDoc.fileUrl.startsWith("/uploads/")) {
+    const safeFilePath = resolveSafeEmployeeDocPath(existingDoc.fileUrl, id);
+    if (safeFilePath) {
       try {
-        const fullPath = path.join(process.cwd(), "public", existingDoc.fileUrl);
-        await fs.unlink(fullPath);
-      } catch (e) {
+        await fs.unlink(safeFilePath);
+      } catch {
         // Continue even if file already removed
       }
     }
@@ -82,7 +117,6 @@ export async function DELETE(
       where: { id: docId, employeeId: id },
     });
 
-    // Recalculate score after deleting
     const dossier = await EmployeeOnboardingService.getEmployeeDossier(id);
 
     return successResponse({ deleted: true, dossier });

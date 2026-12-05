@@ -106,24 +106,38 @@ export class ReminderEngineService {
       take: 100,
     });
 
+    const meetingAttendeeMap = new Map<string, string[]>();
+    const allAttendeeIds = new Set<string>();
     for (const event of meetings) {
       if (!event.attendees) continue;
-
-      let attendeeIds: string[] = [];
       try {
-        attendeeIds = JSON.parse(event.attendees);
+        const parsed = JSON.parse(event.attendees);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          meetingAttendeeMap.set(event.id, parsed);
+          for (const id of parsed) {
+            if (typeof id === "string" && id) allAttendeeIds.add(id);
+          }
+        }
       } catch {
         continue;
       }
+    }
 
-      if (!Array.isArray(attendeeIds) || attendeeIds.length === 0) continue;
+    const attendeeRows = allAttendeeIds.size > 0
+      ? await db.employee.findMany({
+          where: { id: { in: Array.from(allAttendeeIds) }, userId: { not: null } },
+          select: { id: true, userId: true },
+        })
+      : [];
+    const employeeUserMap = new Map(attendeeRows.map((a) => [a.id, a.userId!]));
 
-      const attendees = await db.employee.findMany({
-        where: { id: { in: attendeeIds }, userId: { not: null } },
-        select: { userId: true },
-      });
+    for (const event of meetings) {
+      const attendeeIds = meetingAttendeeMap.get(event.id);
+      if (!attendeeIds || attendeeIds.length === 0) continue;
 
-      const userIds = attendees.map((a) => a.userId!).filter(Boolean);
+      const userIds = attendeeIds
+        .map((id) => employeeUserMap.get(id))
+        .filter((uid): uid is string => Boolean(uid));
       if (userIds.length === 0) continue;
 
       const timeSlot = event.startDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
@@ -9,10 +9,14 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     if (isDbCircuitOpen()) {
-      return successResponse(AccountsStore.getBankAccounts(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getBankAccounts(orgId));
+      return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
     }
 
     try {
@@ -30,7 +34,8 @@ export async function GET(req: NextRequest) {
       return successResponse(accounts);
     } catch (dbErr) {
       recordDbFailure(dbErr);
-      return successResponse(AccountsStore.getBankAccounts(orgId));
+      if (isOfflineDevAuthEnabled()) return successResponse(AccountsStore.getBankAccounts(orgId));
+      return errorResponse("Failed to fetch bank accounts", "INTERNAL_ERROR", 500);
     }
   } catch (error: any) {
     console.error("[Accounts Banking GET Error]:", error);
@@ -42,6 +47,9 @@ export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
@@ -55,6 +63,9 @@ export async function POST(req: NextRequest) {
       }
 
       if (isDbCircuitOpen()) {
+        if (!isOfflineDevAuthEnabled()) {
+          return errorResponse("Database temporarily unavailable", "SERVICE_UNAVAILABLE", 503);
+        }
         const newBank = AccountsStore.addBankAccount({
           id: `bank_${orgId}_${Date.now()}`,
           organizationId: orgId,
@@ -109,6 +120,9 @@ export async function POST(req: NextRequest) {
         return successResponse(bank, 201);
       } catch (dbErr) {
         recordDbFailure(dbErr);
+        if (!isOfflineDevAuthEnabled()) {
+          return errorResponse("Failed to create bank account", "INTERNAL_ERROR", 500);
+        }
         const fallbackBank = AccountsStore.addBankAccount({
           id: `bank_${orgId}_${Date.now()}`,
           organizationId: orgId,
@@ -133,7 +147,8 @@ export async function POST(req: NextRequest) {
     // Action 2: Bank Transfer between accounts
     if (action === "TRANSFER") {
       const { fromAccountId, toAccountId, amount, date, reference, notes } = body;
-      if (!fromAccountId || !toAccountId || !amount || amount <= 0) {
+      const transferAmount = Number(amount);
+      if (!fromAccountId || !toAccountId || !Number.isFinite(transferAmount) || transferAmount <= 0) {
         return errorResponse("Source, Destination, and positive Amount are required", "BAD_REQUEST", 400);
       }
       if (fromAccountId === toAccountId) {
@@ -141,60 +156,65 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        const fromBank = await db.bankAccount.findUnique({ where: { id: fromAccountId } });
-        const toBank = await db.bankAccount.findUnique({ where: { id: toAccountId } });
+        const fromBank = await db.bankAccount.findFirst({ where: { id: fromAccountId, organizationId: orgId } });
+        const toBank = await db.bankAccount.findFirst({ where: { id: toAccountId, organizationId: orgId } });
 
-        if (!fromBank || !toBank) return errorResponse("Bank account not found", "NOT_FOUND", 404);
+        if (!fromBank || !toBank) {
+          return errorResponse("Bank account not found in current organization", "NOT_FOUND", 404);
+        }
 
-        // Update balances
-        await db.bankAccount.update({
-          where: { id: fromAccountId },
-          data: {
-            currentBalance: { decrement: amount },
-            availableBalance: { decrement: amount },
-          },
-        });
+        const txnRef = reference || `TRF-${Date.now().toString().slice(-6)}`;
+        const txnDate = date ? new Date(date) : new Date();
 
-        await db.bankAccount.update({
-          where: { id: toAccountId },
-          data: {
-            currentBalance: { increment: amount },
-            availableBalance: { increment: amount },
-          },
-        });
-
-        // Create Bank Transactions on both sides
-        await db.bankTransaction.create({
-          data: {
-            bankAccountId: fromAccountId,
-            date: date ? new Date(date) : new Date(),
-            type: "TRANSFER",
-            amount,
-            payeeOrPayer: `Transfer to ${toBank.accountName}`,
-            reference: reference || `TRF-${Date.now().toString().slice(-6)}`,
-            description: notes || "Internal fund transfer",
-            status: "RECONCILED",
-            reconciledAt: new Date(),
-          },
-        });
-
-        await db.bankTransaction.create({
-          data: {
-            bankAccountId: toAccountId,
-            date: date ? new Date(date) : new Date(),
-            type: "DEPOSIT",
-            amount,
-            payeeOrPayer: `Transfer from ${fromBank.accountName}`,
-            reference: reference || `TRF-${Date.now().toString().slice(-6)}`,
-            description: notes || "Internal fund transfer",
-            status: "RECONCILED",
-            reconciledAt: new Date(),
-          },
-        });
+        await db.$transaction([
+          db.bankAccount.update({
+            where: { id: fromAccountId },
+            data: {
+              currentBalance: { decrement: transferAmount },
+              availableBalance: { decrement: transferAmount },
+            },
+          }),
+          db.bankAccount.update({
+            where: { id: toAccountId },
+            data: {
+              currentBalance: { increment: transferAmount },
+              availableBalance: { increment: transferAmount },
+            },
+          }),
+          db.bankTransaction.create({
+            data: {
+              bankAccountId: fromAccountId,
+              date: txnDate,
+              type: "TRANSFER",
+              amount: transferAmount,
+              payeeOrPayer: `Transfer to ${toBank.accountName}`,
+              reference: txnRef,
+              description: notes || "Internal fund transfer",
+              status: "RECONCILED",
+              reconciledAt: new Date(),
+            },
+          }),
+          db.bankTransaction.create({
+            data: {
+              bankAccountId: toAccountId,
+              date: txnDate,
+              type: "DEPOSIT",
+              amount: transferAmount,
+              payeeOrPayer: `Transfer from ${fromBank.accountName}`,
+              reference: txnRef,
+              description: notes || "Internal fund transfer",
+              status: "RECONCILED",
+              reconciledAt: new Date(),
+            },
+          }),
+        ]);
 
         return successResponse({ success: true, message: "Transfer completed successfully" });
       } catch (dbErr) {
         recordDbFailure(dbErr);
+        if (!isOfflineDevAuthEnabled()) {
+          return errorResponse("Failed to complete bank transfer", "INTERNAL_ERROR", 500);
+        }
         return successResponse({ success: true, message: "Transfer recorded successfully (offline ledger mode)" });
       }
     }
@@ -205,6 +225,13 @@ export async function POST(req: NextRequest) {
       if (!transactionId) return errorResponse("Transaction ID is required", "BAD_REQUEST", 400);
 
       try {
+        const existingTxn = await db.bankTransaction.findFirst({
+          where: { id: transactionId, bankAccount: { organizationId: orgId } },
+        });
+        if (!existingTxn) {
+          return errorResponse("Bank transaction not found in current organization", "NOT_FOUND", 404);
+        }
+
         const txn = await db.bankTransaction.update({
           where: { id: transactionId },
           data: {
@@ -216,6 +243,9 @@ export async function POST(req: NextRequest) {
         return successResponse(txn);
       } catch (dbErr) {
         recordDbFailure(dbErr);
+        if (!isOfflineDevAuthEnabled()) {
+          return errorResponse("Failed to reconcile transaction", "INTERNAL_ERROR", 500);
+        }
         return successResponse({ id: transactionId, status: status || "RECONCILED" });
       }
     }

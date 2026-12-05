@@ -16,7 +16,7 @@ async function main() {
     where: {
       OR: [
         { code: "NFVS" },
-        { name: { contains: "Venture Studio", mode: "insensitive" } },
+        { name: { contains: "Venture Studio" } },
       ],
     },
   });
@@ -25,7 +25,7 @@ async function main() {
     where: {
       OR: [
         { code: "NAREE" },
-        { name: { contains: "Naree Foundation", mode: "insensitive" }, code: { not: "NFVS" } },
+        { name: { contains: "Naree Foundation" }, code: { not: "NFVS" } },
       ],
       id: { not: org1?.id },
     },

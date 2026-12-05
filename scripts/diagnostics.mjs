@@ -72,18 +72,18 @@ async function runDiagnostics() {
   };
 
   // Step 2: Database Connectivity Check
-  console.log("\n[2/4] Testing Database Connection (Supabase PostgreSQL via Prisma)...");
+  console.log("\n[2/4] Testing Database Connection (Hostinger MySQL via Prisma)...");
   const prisma = new PrismaClient();
   const startTime = Date.now();
 
   try {
-    const rawResult = await prisma.$queryRaw`SELECT NOW() as current_time, current_database() as database_name, current_user as db_user, version() as pg_version;`;
+    const rawResult = await prisma.$queryRaw`SELECT NOW() as server_time, DATABASE() as database_name, USER() as db_user, VERSION() as db_version;`;
     const latency = Date.now() - startTime;
-    console.log(` ✅ SUCCESS: Connected to PostgreSQL in ${latency}ms!`);
+    console.log(` ✅ SUCCESS: Connected to MySQL in ${latency}ms!`);
     console.log(`    - Database: ${rawResult[0].database_name}`);
     console.log(`    - Current User: ${rawResult[0].db_user}`);
-    console.log(`    - Server Timestamp: ${rawResult[0].current_time}`);
-    const versionSnippet = (rawResult[0].pg_version || "").split("\n")[0].slice(0, 70);
+    console.log(`    - Server Timestamp: ${rawResult[0].server_time}`);
+    const versionSnippet = (rawResult[0].db_version || "").split("\n")[0].slice(0, 70);
     console.log(`    - Engine: ${versionSnippet}...`);
 
     results.database = {
@@ -91,7 +91,7 @@ async function runDiagnostics() {
       latencyMs: latency,
       database: rawResult[0].database_name,
       user: rawResult[0].db_user,
-      serverTime: rawResult[0].current_time,
+      serverTime: rawResult[0].server_time,
       version: versionSnippet
     };
 
@@ -145,15 +145,16 @@ async function runDiagnostics() {
       select: {
         id: true,
         email: true,
-        name: true,
-        status: true,
+        isActive: true,
+        employee: { select: { firstName: true, lastName: true } },
         role: { select: { name: true } }
       },
       take: 5
     });
     console.log(`\n    Sample Users (First 5 of ${counts.user || 0}):`);
     for (const u of users) {
-      console.log(`      - ${u.email} | Name: ${u.name || "N/A"} | Role: ${u.role?.name || "None"} | Status: ${u.status}`);
+      const displayName = u.employee ? `${u.employee.firstName} ${u.employee.lastName}` : "N/A";
+      console.log(`      - ${u.email} | Name: ${displayName} | Role: ${u.role?.name || "None"} | Active: ${u.isActive}`);
     }
 
   } catch (dbError) {

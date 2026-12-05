@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isInventoryAuthorized } from "@/lib/auth";
 import { ServiceCatalogService } from "@/services/service-catalog.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -10,6 +10,9 @@ export async function GET(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, false)) {
+      return errorResponse("Forbidden: Inventory access required", "FORBIDDEN", 403);
+    }
 
     const { id } = await context.params;
     const service = await ServiceCatalogService.getServiceById(id, user);
@@ -29,6 +32,9 @@ export async function PATCH(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, true)) {
+      return errorResponse("Forbidden: Inventory write permission required", "FORBIDDEN", 403);
+    }
 
     const { id } = await context.params;
     const body = await req.json();
@@ -48,6 +54,9 @@ export async function DELETE(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isInventoryAuthorized(user, true)) {
+      return errorResponse("Forbidden: Inventory write permission required", "FORBIDDEN", 403);
+    }
 
     const { id } = await context.params;
     const service = await ServiceCatalogService.deleteService(id, user);

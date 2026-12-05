@@ -1,7 +1,16 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { successResponse, errorResponse } from "@/lib/api-response";
+import { z } from "zod";
+
+const createDeptSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  code: z.string().trim().min(2).max(20),
+  description: z.string().trim().max(500).optional(),
+  organizationId: z.string().optional(),
+});
 
 const DEFAULT_DEPARTMENTS = [
   { name: "Executive Leadership", code: "EXEC", description: "Governance, executive strategy, and corporate vision" },
@@ -27,21 +36,14 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const targetOrgId =
-      searchParams.get("organizationId") ||
-      req.headers.get("x-company-id") ||
-      user.activeCompany?.id ||
-      user.employee?.organizationId;
+    const requestedOrgId = searchParams.get("organizationId") || req.headers.get("x-company-id");
+    const targetOrgId = resolveAuthorizedOrgId(user, requestedOrgId);
 
-    const org = targetOrgId
-      ? await db.organization.findUnique({ where: { id: targetOrgId } })
-      : await db.organization.findFirst();
-
+    const org = await db.organization.findUnique({ where: { id: targetOrgId } });
     if (!org) {
-      return errorResponse("No organization found", "INTERNAL_ERROR", 500);
+      return errorResponse("Organization not found", "NOT_FOUND", 404);
     }
 
-    // Check existing departments
     let departments = await db.department.findMany({
       where: { organizationId: org.id },
       orderBy: { name: "asc" },
@@ -50,41 +52,35 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    // Ensure default departments are present if missing
-    for (const d of DEFAULT_DEPARTMENTS) {
-      const exists = departments.some((dept) => dept.code === d.code || dept.name === d.name);
-      if (!exists) {
-        await db.department.create({
-          data: {
-            organizationId: org.id,
-            name: d.name,
-            code: d.code,
-            description: d.description,
-          },
-        });
-      }
+    const missingDepts = DEFAULT_DEPARTMENTS.filter(
+      (d) => !departments.some((dept) => dept.code === d.code || dept.name === d.name)
+    );
+    if (missingDepts.length > 0) {
+      await db.department.createMany({
+        data: missingDepts.map((d) => ({
+          organizationId: org.id,
+          name: d.name,
+          code: d.code,
+          description: d.description,
+        })),
+        skipDuplicates: true,
+      });
+      departments = await db.department.findMany({
+        where: { organizationId: org.id },
+        orderBy: { name: "asc" },
+        include: {
+          _count: { select: { employees: true } },
+        },
+      });
     }
-
-    // Re-fetch sorted departments
-    departments = await db.department.findMany({
-      where: { organizationId: org.id },
-      orderBy: { name: "asc" },
-      include: {
-        _count: { select: { employees: true } },
-      },
-    });
 
     return successResponse(departments);
   } catch (error: any) {
-    console.warn("[Departments GET Warning] Database query failed (cloud database may be paused):", error.message);
-    const fallbackDepartments = DEFAULT_DEPARTMENTS.map((d, index) => ({
-      id: `dept_${d.code.toLowerCase()}_${index}`,
-      name: d.name,
-      code: d.code,
-      description: d.description,
-      _count: { employees: 0 },
-    }));
-    return successResponse(fallbackDepartments);
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
+    console.warn("[Departments GET Warning]:", error.message);
+    return errorResponse("Failed to retrieve departments", "INTERNAL_ERROR", 500);
   }
 }
 
@@ -95,28 +91,37 @@ export async function POST(req: NextRequest) {
       return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
     }
 
-    const body = await req.json();
-    if (!body.name || !body.code) {
-      return errorResponse("Department name and code are required", "VALIDATION_ERROR", 400);
+    if (!["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR"].includes(user.roleCode)) {
+      return errorResponse("Forbidden: HR or Administrative privileges required to create departments", "FORBIDDEN", 403);
     }
 
-    const org = await db.organization.findFirst();
+    const body = await req.json();
+    const parse = createDeptSchema.safeParse(body);
+    if (!parse.success) {
+      return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
+
+    const targetOrgId = resolveAuthorizedOrgId(user, parse.data.organizationId);
+    const org = await db.organization.findUnique({ where: { id: targetOrgId } });
     if (!org) {
-      return errorResponse("No organization found", "INTERNAL_ERROR", 500);
+      return errorResponse("Target organization not found", "NOT_FOUND", 404);
     }
 
     const department = await db.department.create({
       data: {
         organizationId: org.id,
-        name: body.name.trim(),
-        code: body.code.trim().toUpperCase(),
-        description: body.description?.trim() || null,
+        name: parse.data.name,
+        code: parse.data.code.toUpperCase(),
+        description: parse.data.description || null,
       },
     });
 
     return successResponse(department, 201);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Departments POST Error]:", error);
-    return errorResponse(error.message || "Failed to create department", "INTERNAL_ERROR", 400);
+    return errorResponse("Failed to create department", "INTERNAL_ERROR", 400);
   }
 }

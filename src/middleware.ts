@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { verifySessionToken } from "@/lib/session-token";
 import { SessionManager } from "@/lib/session-manager";
+
+function applySecurityHeaders(res: NextResponse): NextResponse {
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  return res;
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -46,21 +52,14 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 2. Cryptographic / Opaque Session Verification
+  // 2. Cryptographic Opaque Session Pre-Screen (Authoritative DB check runs in Node runtime)
   const sessionToken = request.cookies.get("nfvs_session")?.value;
   let isAuthenticated = false;
 
-  if (sessionToken) {
-    if (sessionToken.startsWith("sess_")) {
-      const session = await SessionManager.validateSession(sessionToken);
-      if (session && session.userId && session.expiresAt > Date.now()) {
-        isAuthenticated = true;
-      }
-    } else {
-      const payload = verifySessionToken(sessionToken);
-      if (payload && payload.userId && payload.expiresAt > Date.now()) {
-        isAuthenticated = true;
-      }
+  if (sessionToken && sessionToken.startsWith("sess_")) {
+    const session = SessionManager.verifyEdgeToken(sessionToken);
+    if (session && session.userId && session.expiresAt > Date.now()) {
+      isAuthenticated = true;
     }
   }
 
@@ -69,18 +68,18 @@ export async function middleware(request: NextRequest) {
     if (!isAuthenticated) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("from", pathname);
-      return NextResponse.redirect(loginUrl);
+      return applySecurityHeaders(NextResponse.redirect(loginUrl));
     }
   }
 
   // 4. Auth routes: redirect /login to /app/overview if already authenticated
   if (pathname === "/login") {
     if (isAuthenticated) {
-      return NextResponse.redirect(new URL("/app/overview", request.url));
+      return applySecurityHeaders(NextResponse.redirect(new URL("/app/overview", request.url)));
     }
   }
 
-  return NextResponse.next();
+  return applySecurityHeaders(NextResponse.next());
 }
 
 export const config = {

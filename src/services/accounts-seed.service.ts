@@ -1,10 +1,31 @@
 import { db } from "@/lib/db";
 
 export class AccountsSeedService {
+  private static seededOrgs = new Set<string>();
+  private static seedingPromises = new Map<string, Promise<void>>();
+
   /**
    * Initializes standard Chart of Accounts, Bank Accounts, and Tax Rates for an organization
    */
   static async ensureDefaultAccounts(organizationId: string) {
+    if (!organizationId || this.seededOrgs.has(organizationId)) return;
+    const inFlight = this.seedingPromises.get(organizationId);
+    if (inFlight) return inFlight;
+
+    const promise = (async () => {
+      try {
+        await this.runEnsureDefaultAccounts(organizationId);
+        this.seededOrgs.add(organizationId);
+      } finally {
+        this.seedingPromises.delete(organizationId);
+      }
+    })();
+
+    this.seedingPromises.set(organizationId, promise);
+    return promise;
+  }
+
+  private static async runEnsureDefaultAccounts(organizationId: string) {
     // 1. Ensure Accounting Settings
     const existingSettings = await db.accountingSetting.findUnique({
       where: { organizationId },
@@ -76,21 +97,20 @@ export class AccountsSeedService {
         { code: "6070", name: "Bank Charges & Gateway Fees", type: "EXPENSE", subcategory: "OPERATING_EXPENSE", isSystem: true },
       ];
 
-      for (const acc of defaultAccounts) {
-        await db.account.create({
-          data: {
-            organizationId,
-            code: acc.code,
-            name: acc.name,
-            type: acc.type,
-            subcategory: acc.subcategory,
-            currency: "INR",
-            balance: (acc as any).balance || 0.0,
-            isSystem: acc.isSystem,
-            isActive: true,
-          },
-        });
-      }
+      await db.account.createMany({
+        data: defaultAccounts.map((acc) => ({
+          organizationId,
+          code: acc.code,
+          name: acc.name,
+          type: acc.type,
+          subcategory: acc.subcategory,
+          currency: "INR",
+          balance: (acc as any).balance || 0.0,
+          isSystem: acc.isSystem,
+          isActive: true,
+        })),
+        skipDuplicates: true,
+      });
     }
 
     // 3. Ensure Default Bank Accounts
@@ -197,22 +217,21 @@ export class AccountsSeedService {
         { name: "GST 0% (Exempt / SEZ)", code: "GST_0", rate: 0.0, type: "GST", cgst: 0.0, sgst: 0.0, igst: 0.0, isDefault: false },
       ];
 
-      for (const tr of defaultTaxRates) {
-        await db.taxRate.create({
-          data: {
-            organizationId,
-            name: tr.name,
-            code: tr.code,
-            rate: tr.rate,
-            type: tr.type,
-            cgst: tr.cgst,
-            sgst: tr.sgst,
-            igst: tr.igst,
-            isDefault: tr.isDefault,
-            isActive: true,
-          },
-        });
-      }
+      await db.taxRate.createMany({
+        data: defaultTaxRates.map((tr) => ({
+          organizationId,
+          name: tr.name,
+          code: tr.code,
+          rate: tr.rate,
+          type: tr.type,
+          cgst: tr.cgst,
+          sgst: tr.sgst,
+          igst: tr.igst,
+          isDefault: tr.isDefault,
+          isActive: true,
+        })),
+        skipDuplicates: true,
+      });
     }
   }
 }

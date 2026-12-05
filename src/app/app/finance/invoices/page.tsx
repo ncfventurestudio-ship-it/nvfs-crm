@@ -58,6 +58,7 @@ export default function InvoicesListPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -84,7 +85,7 @@ export default function InvoicesListPage() {
       setLoading(true);
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
-      if (searchTerm) params.set("search", searchTerm);
+      if (debouncedSearch) params.set("search", debouncedSearch);
 
       const res = await fetch(`/api/finance/invoices?${params.toString()}`);
       if (res.ok) {
@@ -141,12 +142,19 @@ export default function InvoicesListPage() {
   };
 
   useEffect(() => {
-    fetchInvoices();
-  }, [statusFilter, searchTerm]);
+    const t = setTimeout(() => setDebouncedSearch(searchTerm), 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
 
   useEffect(() => {
-    fetchClients();
-  }, []);
+    fetchInvoices();
+  }, [statusFilter, debouncedSearch]);
+
+  useEffect(() => {
+    if (showCreateModal && clients.length === 0) {
+      fetchClients();
+    }
+  }, [showCreateModal]);
 
   const handleAddItem = () => {
     setItems([...items, { description: "", quantity: 1, unitPrice: 0 }]);

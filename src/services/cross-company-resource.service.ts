@@ -492,27 +492,27 @@ export class CrossCompanyResourceService {
       },
     });
 
-    // 7. Dispatch in-app notifications directly to CEO, HR, and Manager of the employee's company
-    for (const approver of designatedApprovers) {
-      if (approver.userId) {
-        await db.notification.create({
-          data: {
-            organizationId: partnerOrg.id,
-            userId: approver.userId,
-            type: "CROSS_COMPANY_REQUEST",
-            title: `Cross-Company Request: ${targetEmployee.firstName} ${targetEmployee.lastName}`,
-            message: `${currentOrg.name} has requested to borrow ${targetEmployee.firstName} ${targetEmployee.lastName} (${targetEmployee.designation}) for ${duration} days from ${new Date(startDate).toLocaleDateString()} to ${new Date(endDate).toLocaleDateString()}. Action required by CEO, HR, or Manager.`,
-            priority: "HIGH",
-            actionUrl: `/app/requests?tab=cross-company&subtab=INCOMING`,
-            metadata: JSON.stringify({
-              approvalRequestId: approvalRequest.id,
-              employeeRequestId: employeeRequest.id,
-              targetEmployeeId: targetEmployee.id,
-              borrowingOrgName: currentOrg.name,
-            }),
-          },
-        }).catch(() => {});
-      }
+    // 7. Dispatch in-app notifications in a single bulk insert to CEO, HR, and Manager of the employee's company
+    const notificationRows = designatedApprovers
+      .filter((approver) => Boolean(approver.userId))
+      .map((approver) => ({
+        organizationId: partnerOrg.id,
+        userId: approver.userId!,
+        type: "CROSS_COMPANY_REQUEST",
+        title: `Cross-Company Request: ${targetEmployee.firstName} ${targetEmployee.lastName}`,
+        message: `${currentOrg.name} has requested to borrow ${targetEmployee.firstName} ${targetEmployee.lastName} (${targetEmployee.designation}) for ${duration} days from ${new Date(startDate).toLocaleDateString()} to ${new Date(endDate).toLocaleDateString()}. Action required by CEO, HR, or Manager.`,
+        priority: "HIGH",
+        actionUrl: `/app/requests?tab=cross-company&subtab=INCOMING`,
+        metadata: JSON.stringify({
+          approvalRequestId: approvalRequest.id,
+          employeeRequestId: employeeRequest.id,
+          targetEmployeeId: targetEmployee.id,
+          borrowingOrgName: currentOrg.name,
+        }),
+      }));
+
+    if (notificationRows.length > 0) {
+      await db.notification.createMany({ data: notificationRows }).catch(() => {});
     }
 
     // 8. Audit log

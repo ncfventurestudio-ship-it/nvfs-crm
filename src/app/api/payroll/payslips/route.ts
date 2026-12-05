@@ -29,10 +29,22 @@ export async function GET(req: NextRequest) {
       return successResponse({ payslips });
     }
 
-    // 2. Querying all payslips in a specific period -> PRIVILEGE CHECK
+    // 2. Querying all payslips in a specific period -> PRIVILEGE + TENANT CHECK
     if (periodId) {
       if (!SalaryService.isPrivilegedPayrollUser(user)) {
         return errorResponse("Forbidden: Access to corporate payroll entries is restricted", "FORBIDDEN", 403);
+      }
+
+      const period = await db.payrollPeriod.findUnique({
+        where: { id: periodId },
+        select: { id: true, organizationId: true },
+      });
+      if (!period) {
+        return errorResponse("Payroll period not found", "NOT_FOUND", 404);
+      }
+      const actorOrgId = user.activeCompany?.id || user.employee.organizationId;
+      if (user.roleCode !== "SUPER_ADMIN" && period.organizationId !== actorOrgId) {
+        return errorResponse("Forbidden: Payroll period belongs to another organization", "FORBIDDEN", 403);
       }
 
       const entries = await db.payrollEntry.findMany({

@@ -40,6 +40,21 @@ interface AttendanceItem {
   };
 }
 
+function LiveClock() {
+  const [time, setTime] = useState<string>(() => new Date().toLocaleTimeString());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTime(new Date().toLocaleTimeString());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="font-mono text-sm font-bold text-blue-400">
+      {time || "--:--:--"}
+    </span>
+  );
+}
+
 export default function AttendancePage() {
   const { user, role, roleLevel, isSuperAdmin, isExecutive } = useAuth();
 
@@ -73,7 +88,6 @@ export default function AttendancePage() {
   const [workMode, setWorkMode] = useState<"ON_SITE" | "REMOTE" | "HYBRID">(
     isHybridDefault ? "HYBRID" : "ON_SITE"
   );
-  const [currentTime, setCurrentTime] = useState<string>("");
 
   useEffect(() => {
     if (isHybridDefault) {
@@ -85,20 +99,18 @@ export default function AttendancePage() {
     }
   }, [isHybridDefault, user?.employee?.workMode]);
 
-  useEffect(() => {
-    setCurrentTime(new Date().toLocaleTimeString());
-    const timer = setInterval(() => {
-      setCurrentTime(new Date().toLocaleTimeString());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   const fetchData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch overview
-      const ovRes = await fetch("/api/hr/attendance?overview=true");
-      const ovData = await ovRes.json();
+      const [ovRes, logsRes] = await Promise.all([
+        fetch("/api/hr/attendance?overview=true"),
+        fetch(`/api/hr/attendance?scope=${scope}`),
+      ]);
+      const [ovData, logsData] = await Promise.all([
+        ovRes.json(),
+        logsRes.json(),
+      ]);
+
       if (ovData.success) {
         setOverview({
           totalEmployees: ovData.data.totalEmployees,
@@ -109,9 +121,6 @@ export default function AttendancePage() {
         setMyToday(ovData.data.myTodayRecord || null);
       }
 
-      // 2. Fetch logs based on scope
-      const logsRes = await fetch(`/api/hr/attendance?scope=${scope}`);
-      const logsData = await logsRes.json();
       if (logsData.success) {
         setRecords(logsData.data.records || []);
       }
@@ -219,9 +228,7 @@ export default function AttendancePage() {
                 <Clock className="h-4 w-4 text-blue-400" />
                 Live Punch Terminal
               </span>
-              <span className="font-mono text-sm font-bold text-blue-400">
-                {currentTime || "--:--:--"}
-              </span>
+              <LiveClock />
             </div>
 
             <div className="mt-4">

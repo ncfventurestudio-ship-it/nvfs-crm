@@ -17,10 +17,10 @@ export async function POST(req: NextRequest) {
       return errorResponse("Please enter your Employee ID or corporate email address.", "VALIDATION_ERROR", 400);
     }
 
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+    const ip = RateLimiter.extractClientIp(req.headers);
 
-    // Rate Limiting (P0 requirement 1.5)
-    const rateCheck = RateLimiter.checkPasswordResetLimit(ip, rawIdentifier);
+    // Rate Limiting (P0 requirement 1.5 - DB-backed)
+    const rateCheck = await RateLimiter.checkPasswordResetLimitAsync(ip, rawIdentifier);
     if (rateCheck.limited) {
       return new NextResponse(
         JSON.stringify({
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
       console.warn("[Forgot Password] Could not write to db.employeeRequest (relying on file store):", dbErr.message);
     }
 
-    // 5. In-App Notification to Company HR
+    // 5. In-App Notification to matching Organization HR & Admins only
     try {
       const hrUsers = await db.user.findMany({
         where: {
@@ -133,6 +133,11 @@ export async function POST(req: NextRequest) {
           role: {
             code: { in: ["SUPER_ADMIN", "ADMIN", "HR", "CEO"] },
           },
+          OR: [
+            { role: { code: "SUPER_ADMIN" } },
+            { employee: { organizationId: orgId } },
+            { memberships: { some: { organizationId: orgId, status: "ACTIVE" } } },
+          ],
         },
         select: { id: true, email: true },
       });
@@ -199,17 +204,8 @@ export async function POST(req: NextRequest) {
     } catch {}
 
     return successResponse({
-      requestNumber,
-      employeeName,
-      employeeNumber,
-      companyName,
-      companyCode,
-      designatedHrEmail,
-      employeeEmail: employeeEmail ? `${employeeEmail.slice(0, 3)}***@${employeeEmail.split("@")[1] || ""}` : null,
-      hrNotified: true,
-      emailDispatched: hrEmailResult.success,
-      simulated: hrEmailResult.simulated,
-      message: `Your request has been verified and routed to ${companyName} HR (${designatedHrEmail}).`,
+      submitted: true,
+      message: "If an active employee account matching this identifier exists, your password recovery request has been forwarded to Human Resources.",
     });
   } catch (error: any) {
     console.error("[Forgot Password API Error]:", error);

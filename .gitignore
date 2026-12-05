@@ -51,3 +51,7 @@ next-env.d.ts
 # uploaded document soft copies
 /public/uploads/*
 !/public/uploads/employee-documents/.gitkeep
+/storage/*
+!/storage/employee-documents/
+/storage/employee-documents/*
+!/storage/employee-documents/.gitkeep

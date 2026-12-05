@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOperationsAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
+import { db } from "@/lib/db";
 import { IssueService } from "@/services/issue.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -21,8 +23,12 @@ export async function GET(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { id } = await context.params;
+    const op = await db.operation.findFirst({ where: { id, organizationId: orgId }, select: { id: true } });
+    if (!op) return errorResponse("Operation not found", "NOT_FOUND", 404);
+
     const issues = await IssueService.list(user, { operationId: id });
     return successResponse(issues);
   } catch (error: any) {
@@ -38,8 +44,14 @@ export async function POST(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isOperationsAuthorized(user, true)) {
+      return errorResponse("Forbidden: Operations write permission required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { id } = await context.params;
+    const op = await db.operation.findFirst({ where: { id, organizationId: orgId }, select: { id: true } });
+    if (!op) return errorResponse("Operation not found", "NOT_FOUND", 404);
     const body = await req.json();
     const validated = createIssueSchema.parse(body);
 

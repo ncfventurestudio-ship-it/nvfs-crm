@@ -6,6 +6,9 @@ export async function GET() {
   try {
     const user = await getCurrentUser();
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CTO"].includes(user.roleCode)) {
+      return errorResponse("Forbidden: Admin privileges required to view system health", "FORBIDDEN", 403);
+    }
 
     const health = await SettingsService.getSystemHealth();
     return successResponse(health);

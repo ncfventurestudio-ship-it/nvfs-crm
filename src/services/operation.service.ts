@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
@@ -161,7 +162,7 @@ export class OperationService {
    */
   static async getById(user: AuthenticatedUser, id: string) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const operation = await db.operation.findFirst({
       where: { id, organizationId: orgId },
@@ -358,7 +359,13 @@ export class OperationService {
    */
   static async create(user: AuthenticatedUser, data: CreateOperationInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+
+    await assertRecordInOrg(db.department, data.departmentId, orgId, "Department");
+    await assertRecordInOrg(db.employee, data.ownerId, orgId, "Operation owner");
+    if (data.clientId) await assertRecordInOrg(db.client, data.clientId, orgId, "Client");
+    if (data.opportunityId) await assertRecordInOrg(db.opportunity, data.opportunityId, orgId, "Opportunity");
+    if (data.purchaseOrderId) await assertRecordInOrg(db.purchaseOrder, data.purchaseOrderId, orgId, "Purchase order");
 
     const operationCode = await this.generateOperationCode(orgId);
 
@@ -467,13 +474,19 @@ export class OperationService {
    */
   static async update(user: AuthenticatedUser, id: string, data: UpdateOperationInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const existing = await db.operation.findFirst({
       where: { id, organizationId: orgId },
       include: { owner: true },
     });
     if (!existing) throw new Error("Operation not found");
+
+    if (data.departmentId) await assertRecordInOrg(db.department, data.departmentId, orgId, "Department");
+    if (data.ownerId) await assertRecordInOrg(db.employee, data.ownerId, orgId, "Operation owner");
+    if (data.clientId) await assertRecordInOrg(db.client, data.clientId, orgId, "Client");
+    if (data.opportunityId) await assertRecordInOrg(db.opportunity, data.opportunityId, orgId, "Opportunity");
+    if (data.purchaseOrderId) await assertRecordInOrg(db.purchaseOrder, data.purchaseOrderId, orgId, "Purchase order");
 
     const updatePayload: any = {};
     if (data.name !== undefined) updatePayload.name = data.name;
@@ -827,7 +840,7 @@ export class OperationService {
     data: { employeeId: string; role?: string; assignedHours?: number; notes?: string }
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const operation = await db.operation.findFirst({
       where: { id: operationId, organizationId: orgId },
@@ -915,7 +928,7 @@ export class OperationService {
     data: { productId: string; warehouseId?: string; requiredQuantity: number; unitCost?: number; notes?: string }
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const operation = await db.operation.findFirst({
       where: { id: operationId, organizationId: orgId },
@@ -926,6 +939,10 @@ export class OperationService {
       where: { id: data.productId, organizationId: orgId },
     });
     if (!product) throw new Error("Product not found");
+
+    if (data.warehouseId) {
+      await assertRecordInOrg(db.warehouse, data.warehouseId, orgId, "Warehouse");
+    }
 
     const item = await db.operationInventory.create({
       data: {
@@ -1010,7 +1027,12 @@ export class OperationService {
     data: { vendorId: string; purchaseOrderId?: string; role?: string; estimatedCost?: number; notes?: string }
   ) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+
+    await assertRecordInOrg(db.operation, operationId, orgId, "Operation");
+    if (data.purchaseOrderId) {
+      await assertRecordInOrg(db.purchaseOrder, data.purchaseOrderId, orgId, "Purchase order");
+    }
 
     const vendor = await db.vendor.findFirst({
       where: { id: data.vendorId, organizationId: orgId },

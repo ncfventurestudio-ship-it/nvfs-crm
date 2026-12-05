@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, hashPassword, generateSecureTemporaryPassword } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { AuditService } from "@/services/audit.service";
 import { RbacService } from "@/services/rbac.service";
 import { EmailService } from "@/services/email.service";
@@ -44,7 +45,7 @@ const createEmployeeSchema = z.object({
 
 import { EmployeeStore } from "@/lib/employee-store";
 
-function withDbTimeout<T>(promise: Promise<T>, ms = 600): Promise<T> {
+function withDbTimeout<T>(promise: Promise<T>, ms = 10000): Promise<T> {
   return Promise.race([
     promise,
     new Promise<T>((_, reject) =>
@@ -62,11 +63,8 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    targetOrgId =
-      searchParams.get("organizationId") ||
-      req.headers.get("x-company-id") ||
-      user.activeCompany?.id ||
-      user.employee?.organizationId;
+    const requestedOrgId = searchParams.get("organizationId") || req.headers.get("x-company-id");
+    targetOrgId = resolveAuthorizedOrgId(user, requestedOrgId);
 
     const search = searchParams.get("search") || "";
     const departmentId = searchParams.get("departmentId") || undefined;
@@ -84,11 +82,11 @@ export async function GET(req: NextRequest) {
 
     if (search) {
       where.OR = [
-        { firstName: { contains: search, mode: "insensitive" } },
-        { lastName: { contains: search, mode: "insensitive" } },
-        { email: { contains: search, mode: "insensitive" } },
-        { employeeNumber: { contains: search, mode: "insensitive" } },
-        { designation: { contains: search, mode: "insensitive" } },
+        { firstName: { contains: search } },
+        { lastName: { contains: search } },
+        { email: { contains: search } },
+        { employeeNumber: { contains: search } },
+        { designation: { contains: search } },
       ];
     }
 
@@ -126,7 +124,7 @@ export async function GET(req: NextRequest) {
               organizationId: true,
             },
           }),
-          500
+          10000
         );
 
         return successResponse({
@@ -188,7 +186,7 @@ export async function GET(req: NextRequest) {
             },
           }),
         ]),
-        600
+        10000
       );
 
       rawEmployees = dbEmployees;
@@ -198,20 +196,26 @@ export async function GET(req: NextRequest) {
       console.warn("[Employees GET Warning] Database query failed (cloud database may be paused), using local persistent store:", dbErr.message);
     }
 
-    // Load from resilient persistent EmployeeStore
-    const storedList = EmployeeStore.getByOrganization(targetOrgId);
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 
-    // If DB succeeded, merge with any stored employees not yet in DB
+    // Load from persistent EmployeeStore ONLY in isolated offline dev mode
+    const storedList = isIsolatedDevAllowed ? EmployeeStore.getByOrganization(targetOrgId) : [];
+
+    // If DB succeeded, use authoritative DB rows
     let mergedEmployees: any[] = [];
-    if (dbSuccess && rawEmployees.length > 0) {
-      const existingIds = new Set(rawEmployees.map((e) => e.id));
-      const existingEmails = new Set(rawEmployees.map((e) => (e.email || "").toLowerCase()));
-      const additionalStored = storedList.filter(
-        (s) => !existingIds.has(s.id) && !existingEmails.has(s.email.toLowerCase())
-      );
-      mergedEmployees = [...rawEmployees, ...additionalStored];
-      totalCount = mergedEmployees.length;
-    } else {
+    if (dbSuccess) {
+      mergedEmployees = rawEmployees;
+      if (isIsolatedDevAllowed && storedList.length > 0 && rawEmployees.length > 0) {
+        const existingIds = new Set(rawEmployees.map((e) => e.id));
+        const existingEmails = new Set(rawEmployees.map((e) => (e.email || "").toLowerCase()));
+        const additionalStored = storedList.filter(
+          (s) => !existingIds.has(s.id) && !existingEmails.has(s.email.toLowerCase())
+        );
+        mergedEmployees = [...rawEmployees, ...additionalStored];
+      }
+    } else if (isIsolatedDevAllowed) {
       // DB was offline or empty: filter stored list according to parameters
       let filtered = storedList;
 
@@ -295,16 +299,11 @@ export async function GET(req: NextRequest) {
       currentPage: page,
     } as any);
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Employees GET Fatal Error]:", error);
-    const fallbackEmployees = EmployeeStore.getByOrganization(targetOrgId).map(sanitizeEmployeeResponse);
-    const fallbackPayload: any = fallbackEmployees;
-    fallbackPayload.employees = fallbackEmployees;
-
-    return successResponse(fallbackPayload, 200, {
-      totalCount: fallbackEmployees.length,
-      totalPages: 1,
-      currentPage: 1,
-    } as any);
+    return errorResponse("Failed to retrieve employees", "INTERNAL_ERROR", 500);
   }
 }
 
@@ -331,31 +330,31 @@ export async function POST(req: NextRequest) {
       return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
     }
 
-    // Resolve the organization from request headers, query params, or active company context
-    const companyId =
-      req.headers.get("x-company-id") ||
-      req.nextUrl.searchParams.get("organizationId") ||
-      user.activeCompany?.id ||
-      user.employee?.organizationId;
+    // Resolve and authorize target organization
+    const requestedOrgId = req.headers.get("x-company-id") || req.nextUrl.searchParams.get("organizationId");
+    const companyId = resolveAuthorizedOrgId(user, requestedOrgId);
+
+    const requestedRoleCode = parse.data.roleCode || "EMPLOYEE";
+    if (requestedRoleCode === "SUPER_ADMIN" && user.roleCode !== "SUPER_ADMIN") {
+      return errorResponse(
+        "Forbidden: Only Super Administrators can assign the Super Administrator role",
+        "FORBIDDEN",
+        403
+      );
+    }
 
     let org: any = null;
     try {
       org = await withDbTimeout(
-        companyId
-          ? db.organization.findUnique({ where: { id: companyId } })
-          : db.organization.findFirst(),
-        400
+        db.organization.findUnique({ where: { id: companyId } }),
+        10000
       );
     } catch {
       // DB connection issue
     }
 
     if (!org) {
-      org = {
-        id: companyId || user.activeCompany?.id || "org_nfvs_studio",
-        name: user.activeCompany?.name || "Naree Foundation Venture Studio",
-        code: user.activeCompany?.code || "NFVS-STUDIO",
-      };
+      return errorResponse("Target organization not found", "NOT_FOUND", 404);
     }
 
     const corporateEmail = parse.data.email.trim().toLowerCase();
@@ -397,17 +396,17 @@ export async function POST(req: NextRequest) {
       try {
         role = await withDbTimeout(
           db.role.findUnique({ where: { code: roleCode } }),
-          400
+          10000
         );
         if (!role) {
           role = await withDbTimeout(
             db.role.findUnique({ where: { code: "EMPLOYEE" } }),
-            400
+            10000
           );
         }
       } catch {}
 
-      const rawPassword = parse.data.loginPassword && parse.data.loginPassword.trim().length >= 6
+      const rawPassword = parse.data.loginPassword && parse.data.loginPassword.trim().length >= 8
         ? parse.data.loginPassword.trim()
         : generateSecureTemporaryPassword();
 

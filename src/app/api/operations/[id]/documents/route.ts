@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOperationsAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -19,8 +20,15 @@ export async function GET(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { id } = await context.params;
+    const operation = await db.operation.findFirst({
+      where: { id, organizationId: orgId },
+      select: { id: true },
+    });
+    if (!operation) return errorResponse("Operation not found", "NOT_FOUND", 404);
+
     const documents = await db.operationDocument.findMany({
       where: { operationId: id },
       orderBy: { createdAt: "desc" },
@@ -43,10 +51,25 @@ export async function POST(
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isOperationsAuthorized(user, true)) {
+      return errorResponse("Forbidden: Operations write permission required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { id } = await context.params;
+    const operation = await db.operation.findFirst({
+      where: { id, organizationId: orgId },
+      select: { id: true },
+    });
+    if (!operation) return errorResponse("Operation not found", "NOT_FOUND", 404);
+
     const body = await req.json();
     const validated = createDocumentSchema.parse(body);
+
+    const lowerUrl = validated.fileUrl.trim().toLowerCase();
+    if (lowerUrl.startsWith("javascript:") || lowerUrl.startsWith("data:") || lowerUrl.startsWith("vbscript:")) {
+      return errorResponse("Unsafe file URL scheme rejected", "VALIDATION_ERROR", 400);
+    }
 
     const doc = await db.operationDocument.create({
       data: {

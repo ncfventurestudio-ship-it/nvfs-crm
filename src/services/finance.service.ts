@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 
 export interface FinanceOverviewData {
@@ -63,7 +64,7 @@ export class FinanceService {
    */
   static async getOverview(user: AuthenticatedUser, forceRefresh = false): Promise<FinanceOverviewData> {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
     const now = new Date();
 
     // Check in-memory telemetry cache

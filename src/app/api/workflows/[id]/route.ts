@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { WorkflowEngineService } from "@/services/workflow-engine.service";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
@@ -15,7 +16,7 @@ export async function GET(
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
     const { id } = await params;
-    const orgId = user.employee?.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const workflow = await db.workflow.findFirst({
       where: { id, organizationId: orgId },

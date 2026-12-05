@@ -60,12 +60,15 @@ export class PayrollService {
   /**
    * Batch calculates payroll entries for all employees in a period
    */
-  static async calculatePeriod(periodId: string, actorId: string) {
+  static async calculatePeriod(periodId: string, actorId: string, actorOrgId?: string, isSuperAdmin = false) {
     const period = await db.payrollPeriod.findUnique({
       where: { id: periodId },
     });
 
     if (!period) throw new Error("Payroll period not found");
+    if (!isSuperAdmin && actorOrgId && period.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Payroll period belongs to another organization");
+    }
     if (period.status === "APPROVED" || period.status === "PROCESSED") {
       throw new Error(`Cannot re-calculate a payroll period that is already ${period.status.toLowerCase()}`);
     }
@@ -122,9 +125,8 @@ export class PayrollService {
     let periodDeductions = 0;
     let periodNet = 0;
 
-    // 3. Calculate and upsert each payroll entry
-    const entries = [];
-    for (const assign of activeAssignments) {
+    // 3. Calculate and upsert all payroll entries atomically in a single transaction
+    const upsertOps = activeAssignments.map((assign) => {
       const empId = assign.employeeId;
       const unpaidDays = lwpMap.get(empId) || 0;
       const presentDays = Math.max(0, workingDays - unpaidDays);
@@ -140,7 +142,7 @@ export class PayrollService {
       periodDeductions += computed.totalDeductions;
       periodNet += computed.netSalary;
 
-      const entry = await db.payrollEntry.upsert({
+      return db.payrollEntry.upsert({
         where: {
           payrollPeriodId_employeeId: {
             payrollPeriodId: period.id,
@@ -178,9 +180,9 @@ export class PayrollService {
           paymentMethod: assign.paymentMethod,
         },
       });
+    });
 
-      entries.push(entry);
-    }
+    const entries = upsertOps.length > 0 ? await db.$transaction(upsertOps) : [];
 
     // 4. Update Payroll Period totals
     const updatedPeriod = await db.payrollPeriod.update({
@@ -214,9 +216,12 @@ export class PayrollService {
   /**
    * Reviews a calculated payroll run
    */
-  static async reviewPeriod(periodId: string, reviewerId: string, remarks?: string) {
+  static async reviewPeriod(periodId: string, reviewerId: string, remarks?: string, actorOrgId?: string, isSuperAdmin = false) {
     const period = await db.payrollPeriod.findUnique({ where: { id: periodId } });
     if (!period) throw new Error("Payroll period not found");
+    if (!isSuperAdmin && actorOrgId && period.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Payroll period belongs to another organization");
+    }
     if (period.status !== "CALCULATED") {
       throw new Error(`Only CALCULATED payroll runs can be marked as reviewed (current: ${period.status})`);
     }
@@ -249,9 +254,12 @@ export class PayrollService {
   /**
    * Executive Approval of payroll run
    */
-  static async approvePeriod(periodId: string, approverEmployeeId: string, notes?: string) {
+  static async approvePeriod(periodId: string, approverEmployeeId: string, notes?: string, actorOrgId?: string, isSuperAdmin = false) {
     const period = await db.payrollPeriod.findUnique({ where: { id: periodId } });
     if (!period) throw new Error("Payroll period not found");
+    if (!isSuperAdmin && actorOrgId && period.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Payroll period belongs to another organization");
+    }
     if (period.status !== "REVIEWED" && period.status !== "CALCULATED") {
       throw new Error(`Cannot approve a payroll run in ${period.status} status`);
     }
@@ -288,13 +296,18 @@ export class PayrollService {
   static async processPeriod(
     periodId: string,
     processorId: string,
-    paymentReference = `ACH-${Date.now()}`
+    paymentReference = `ACH-${Date.now()}`,
+    actorOrgId?: string,
+    isSuperAdmin = false
   ) {
     const period = await db.payrollPeriod.findUnique({
       where: { id: periodId },
       include: { entries: true },
     });
     if (!period) throw new Error("Payroll period not found");
+    if (!isSuperAdmin && actorOrgId && period.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Payroll period belongs to another organization");
+    }
     if (period.status !== "APPROVED") {
       throw new Error(`Payroll must be in APPROVED state prior to disbursement (current: ${period.status})`);
     }
@@ -357,6 +370,11 @@ export class PayrollService {
     });
 
     if (!entry) throw new Error("Payslip record not found");
+
+    const actorOrgId = requestingUser.activeCompany?.id || requestingUser.employee?.organizationId;
+    if (requestingUser.roleCode !== "SUPER_ADMIN" && entry.payrollPeriod.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Payslip belongs to another organization.");
+    }
 
     const isOwner = requestingUser.employee?.id === entry.employeeId;
     const isPrivileged = SalaryService.isPrivilegedPayrollUser(requestingUser);

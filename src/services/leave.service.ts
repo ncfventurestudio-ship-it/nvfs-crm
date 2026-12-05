@@ -399,7 +399,7 @@ export class LeaveService {
           where: { id: requestId },
           include: { leavePolicy: true, employee: true },
         }),
-        350
+        10000
       );
 
       if (!request) throw new Error("Leave request not found");
@@ -488,7 +488,7 @@ export class LeaveService {
           },
           { timeout: 10000, maxWait: 5000 }
         ),
-        1500
+        10000
       );
 
       AuditService.logMutation({
@@ -505,7 +505,10 @@ export class LeaveService {
 
       return updatedRequest;
     } catch (dbErr: any) {
-      if (dbErr.message?.includes("Cannot approve") || dbErr.message?.includes("not found")) {
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (!isIsolatedDevAllowed || dbErr.message?.includes("Cannot approve") || dbErr.message?.includes("not found")) {
         throw dbErr;
       }
       console.warn("[LeaveService] DB offline, approving via LeaveStore.");
@@ -523,7 +526,7 @@ export class LeaveService {
           where: { id: requestId },
           include: { employee: true },
         }),
-        350
+        10000
       );
 
       if (!request) throw new Error("Leave request not found");
@@ -709,7 +712,7 @@ export class LeaveService {
             description: data.description !== undefined ? data.description : undefined,
           },
         }),
-        350
+        10000
       );
 
       if (data.syncEmployeeBalances && data.annualAllowance !== undefined) {
@@ -718,22 +721,25 @@ export class LeaveService {
           db.leaveBalance.findMany({
             where: { leavePolicyId: policyId, year: currentYear },
           }),
-          350
+          10000
         );
 
-        for (const b of balances) {
-          const remaining = Math.max(0, data.annualAllowance - b.used - b.pending);
-          await db.leaveBalance.update({
-            where: { id: b.id },
-            data: {
-              allocated: data.annualAllowance,
-              remaining,
-            },
-          }).catch(() => {});
-        }
+        await Promise.all(
+          balances.map((b) => {
+            const remaining = Math.max(0, data.annualAllowance! - b.used - b.pending);
+            return db.leaveBalance.update({
+              where: { id: b.id },
+              data: { allocated: data.annualAllowance!, remaining },
+            }).catch(() => {});
+          })
+        );
       }
-
-    } catch {
+      return updated;
+    } catch (err) {
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (!isIsolatedDevAllowed) throw err;
       return LeaveStore.updatePolicy(policyId, {
         annualAllowance: data.annualAllowance,
         monthlyLimit: data.monthlyLimit,
@@ -755,7 +761,7 @@ export class LeaveService {
         db.leaveBalance.findUnique({
           where: { id: balanceId },
         }),
-        350
+        10000
       );
       if (!balance) throw new Error("Leave balance record not found");
 
@@ -774,9 +780,13 @@ export class LeaveService {
             leavePolicy: true,
           },
         }),
-        350
+        10000
       );
-    } catch {
+    } catch (err) {
+      const isIsolatedDevAllowed =
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
+      if (!isIsolatedDevAllowed) throw err;
       return LeaveStore.adjustBalance(balanceId, adjustment);
     }
   }
@@ -786,50 +796,61 @@ export class LeaveService {
    */
   static async resetOrganizationBalances(organizationId: string, year = new Date().getFullYear()) {
     try {
-      const policies = await withDbTimeout(
-        db.leavePolicy.findMany({
-          where: { organizationId },
-        }),
-        350
+      const [policies, employees] = await withDbTimeout(
+        Promise.all([
+          db.leavePolicy.findMany({ where: { organizationId } }),
+          db.employee.findMany({
+            where: { organizationId, employmentStatus: "ACTIVE" },
+            select: { id: true },
+          }),
+        ]),
+        10000
       );
 
-      const employees = await withDbTimeout(
-        db.employee.findMany({
-          where: { organizationId, employmentStatus: "ACTIVE" },
-          select: { id: true },
-        }),
-        350
-      );
-
-      let count = 0;
+      const pairs: Array<{ employeeId: string; policy: (typeof policies)[number] }> = [];
       for (const emp of employees) {
         for (const pol of policies) {
-          await db.leaveBalance.upsert({
-            where: {
-              employeeId_leavePolicyId_year: {
-                employeeId: emp.id,
-                leavePolicyId: pol.id,
-                year,
-              },
-            },
-            create: {
-              employeeId: emp.id,
-              leavePolicyId: pol.id,
-              year,
-              allocated: pol.annualAllowance,
-              used: 0,
-              pending: 0,
-              remaining: pol.annualAllowance,
-            },
-            update: {
-              allocated: pol.annualAllowance,
-              used: 0,
-              pending: 0,
-              remaining: pol.annualAllowance,
-            },
-          }).catch(() => {});
-          count++;
+          pairs.push({ employeeId: emp.id, policy: pol });
         }
+      }
+
+      let count = 0;
+      const BATCH_SIZE = 20;
+      for (let i = 0; i < pairs.length; i += BATCH_SIZE) {
+        const chunk = pairs.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          chunk.map(({ employeeId, policy }) =>
+            db.leaveBalance
+              .upsert({
+                where: {
+                  employeeId_leavePolicyId_year: {
+                    employeeId,
+                    leavePolicyId: policy.id,
+                    year,
+                  },
+                },
+                create: {
+                  employeeId,
+                  leavePolicyId: policy.id,
+                  year,
+                  allocated: policy.annualAllowance,
+                  used: 0,
+                  pending: 0,
+                  remaining: policy.annualAllowance,
+                },
+                update: {
+                  allocated: policy.annualAllowance,
+                  used: 0,
+                  pending: 0,
+                  remaining: policy.annualAllowance,
+                },
+              })
+              .then(() => {
+                count++;
+              })
+              .catch(() => {})
+          )
+        );
       }
 
       return { success: true, count, employeesCount: employees.length };

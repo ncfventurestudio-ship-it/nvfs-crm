@@ -20,13 +20,15 @@ export async function POST(
     let remarks: string | undefined = undefined;
     try {
       const body = await req.json();
-      remarks = body.remarks;
+      remarks = typeof body?.remarks === "string" ? body.remarks : undefined;
     } catch {}
 
-    const result = await PayrollService.reviewPeriod(id, user.id, remarks);
+    const actorOrgId = user.activeCompany?.id || user.employee.organizationId;
+    const result = await PayrollService.reviewPeriod(id, user.id, remarks, actorOrgId, user.roleCode === "SUPER_ADMIN");
     return successResponse(result);
   } catch (error: any) {
     console.error("[Payroll Review Error]:", error);
-    return errorResponse(error.message || "Failed to mark payroll as reviewed", "BAD_REQUEST", 400);
+    const status = error.message?.includes("Access Denied") ? 403 : 400;
+    return errorResponse(error.message || "Failed to mark payroll as reviewed", status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
   }
 }

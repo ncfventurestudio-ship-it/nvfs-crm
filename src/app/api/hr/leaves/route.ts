@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { LeaveService } from "@/services/leave.service";
 import { LeaveStore } from "@/lib/leave-store";
 import { successResponse, errorResponse } from "@/lib/api-response";
@@ -13,7 +14,7 @@ const createLeaveSchema = z.object({
   reason: z.string().min(3, "Please provide a valid reason (min 3 chars)"),
 });
 
-function withDbTimeout<T>(promise: Promise<T>, ms = 350): Promise<T> {
+function withDbTimeout<T>(promise: Promise<T>, ms = 10000): Promise<T> {
   return Promise.race([
     promise,
     new Promise<T>((_, reject) =>
@@ -31,6 +32,9 @@ export async function GET(req: NextRequest) {
     const currentYear = new Date().getFullYear();
     const { searchParams } = new URL(req.url);
     const scope = searchParams.get("scope") || "my"; // "my" | "team" | "all"
+    const isIsolatedDevAllowed =
+      process.env.NODE_ENV === "development" &&
+      process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 
     // 1. My Leaves scope
     if (scope === "my") {
@@ -55,15 +59,16 @@ export async function GET(req: NextRequest) {
               },
             }),
           ]),
-          350
+          10000
         );
       } catch {
-        // Fall back to resilient LeaveStore
-        balances = LeaveStore.getBalances(employeeId, currentYear);
-        myRequests = LeaveStore.getRequests({ employeeId });
+        if (isIsolatedDevAllowed) {
+          balances = LeaveStore.getBalances(employeeId, currentYear);
+          myRequests = LeaveStore.getRequests({ employeeId });
+        }
       }
 
-      if (!balances || balances.length === 0) {
+      if (isIsolatedDevAllowed && (!balances || balances.length === 0)) {
         balances = LeaveStore.getBalances(employeeId, currentYear);
       }
 
@@ -72,6 +77,14 @@ export async function GET(req: NextRequest) {
 
     // 2. Team Approvals scope (for Managers / Dept Heads)
     if (scope === "team") {
+      if (
+        !["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR", "COO", "CFO", "CTO", "CMO", "DEPARTMENT_HEAD", "MANAGER", "TEAM_LEAD"].includes(
+          user.roleCode
+        )
+      ) {
+        return errorResponse("Forbidden: Manager or Executive role required for team leaves", "FORBIDDEN", 403);
+      }
+      const companyId = resolveAuthorizedOrgId(user);
       let teamRequests: any[] = [];
 
       try {
@@ -79,6 +92,7 @@ export async function GET(req: NextRequest) {
           db.leaveRequest.findMany({
             where: {
               employee: {
+                organizationId: companyId,
                 managerId: employeeId,
               },
             },
@@ -96,18 +110,24 @@ export async function GET(req: NextRequest) {
               leavePolicy: true,
             },
           }),
-          350
+          10000
         );
       } catch {
-        teamRequests = LeaveStore.getRequests({ managerId: employeeId });
+        if (isIsolatedDevAllowed) {
+          teamRequests = LeaveStore.getRequests({ managerId: employeeId, orgId: companyId });
+        }
       }
 
       return successResponse({ requests: teamRequests });
     }
 
-    const companyId = user.activeCompany?.id || user.employee?.organizationId || "org_nfvs_studio";
+    // 3. All Organization scope (strictly restricted to HR / Executive / Admin)
+    if (!["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "HR", "COO", "CFO"].includes(user.roleCode)) {
+      return errorResponse("Forbidden: HR or Executive privileges required to view organization-wide leaves", "FORBIDDEN", 403);
+    }
 
-    // 3. All Organization scope (HR, CEO, Super Admin)
+    const companyId = resolveAuthorizedOrgId(user);
+
     let allRequests: any[] = [];
     let policies: any[] = [];
 
@@ -142,21 +162,26 @@ export async function GET(req: NextRequest) {
             },
           }),
         ]),
-        350
+        10000
       );
     } catch {
-      allRequests = LeaveStore.getRequests({ orgId: companyId });
-      policies = LeaveStore.getPolicies(companyId);
+      if (isIsolatedDevAllowed) {
+        allRequests = LeaveStore.getRequests({ orgId: companyId });
+        policies = LeaveStore.getPolicies(companyId);
+      }
     }
 
-    if (!policies || policies.length === 0) {
+    if (isIsolatedDevAllowed && (!policies || policies.length === 0)) {
       policies = LeaveStore.getPolicies(companyId);
     }
 
     return successResponse({ requests: allRequests, policies });
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Leaves GET Error]:", error);
-    return errorResponse(error.message || "Failed to retrieve leaves", "INTERNAL_ERROR", 500);
+    return errorResponse("Failed to retrieve leaves", "INTERNAL_ERROR", 500);
   }
 }
 

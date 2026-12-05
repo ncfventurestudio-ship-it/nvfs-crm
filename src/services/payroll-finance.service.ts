@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { isFinanceAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
 import { AuditService } from "./audit.service";
 
@@ -13,7 +15,7 @@ export class PayrollFinanceService {
    */
   static async getFinalizedPeriods(user: AuthenticatedUser) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
     const periods = await db.payrollPeriod.findMany({
       where: {
@@ -39,9 +41,9 @@ export class PayrollFinanceService {
    */
   static async postPayrollToLedger(payrollPeriodId: string, user: AuthenticatedUser) {
     if (!user.employee) throw new Error("User has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
 
-    if (!this.isExecutive(user) && !user.permissions.includes("payroll.post")) {
+    if (!this.isExecutive(user) && !isFinanceAuthorized(user, true) && !user.permissions.includes("payroll.post")) {
       throw new Error("Forbidden: You do not have permission to post payroll to the financial ledger");
     }
 

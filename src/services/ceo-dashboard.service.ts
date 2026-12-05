@@ -18,6 +18,8 @@ interface CachedExecutiveDashboard {
 }
 const executiveDashboardCache = new Map<string, CachedExecutiveDashboard>();
 const inFlightDashboardPromises = new Map<string, Promise<any>>();
+import { sumOrgInvoiceRevenue } from "@/lib/finance-aggregate";
+
 const CEO_DASHBOARD_CACHE_TTL_MS = 60 * 1000; // 60 seconds fresh TTL
 
 export function invalidateCeoDashboardCache(organizationId?: string) {
@@ -128,10 +130,10 @@ export class CeoDashboardService {
     const [
       // 1. Finance
       financeOverview,
-      currInvoices,
-      prevInvoices,
-      currExpenses,
-      prevExpenses,
+      currentRevenue,
+      previousRevenue,
+      currExpensesAgg,
+      prevExpensesAgg,
       openReceivables,
       // 2. CRM & Sales
       allDeals,
@@ -167,37 +169,23 @@ export class CeoDashboardService {
         console.error("[CEO Dashboard] Finance overview aggregation error:", err);
         return null;
       }),
-      db.invoice.findMany({
-        where: {
-          organizationId: orgId,
-          invoiceDate: { gte: currentStart, lte: currentEnd },
-          status: { not: "CANCELLED" },
-        },
-        select: { total: true, balance: true, paidAmount: true },
-      }),
-      db.invoice.findMany({
-        where: {
-          organizationId: orgId,
-          invoiceDate: { gte: prevStart, lte: prevEnd },
-          status: { not: "CANCELLED" },
-        },
-        select: { total: true, balance: true, paidAmount: true },
-      }),
-      db.expense.findMany({
+      sumOrgInvoiceRevenue(orgId, currentStart, currentEnd),
+      sumOrgInvoiceRevenue(orgId, prevStart, prevEnd),
+      db.expense.aggregate({
         where: {
           organizationId: orgId,
           date: { gte: currentStart, lte: currentEnd },
           status: { in: ["APPROVED", "PAID"] },
         },
-        select: { amount: true },
+        _sum: { amount: true },
       }),
-      db.expense.findMany({
+      db.expense.aggregate({
         where: {
           organizationId: orgId,
           date: { gte: prevStart, lte: prevEnd },
           status: { in: ["APPROVED", "PAID"] },
         },
-        select: { amount: true },
+        _sum: { amount: true },
       }),
       db.invoice.findMany({
         where: {
@@ -379,12 +367,10 @@ export class CeoDashboardService {
     // ==========================================
     // 1. FINANCIAL PERFORMANCE & REVENUE METRICS
     // ==========================================
-    const currentRevenue = currInvoices.reduce((acc, inv) => acc + (inv.paidAmount || inv.total), 0);
-    const previousRevenue = prevInvoices.reduce((acc, inv) => acc + (inv.paidAmount || inv.total), 0);
     const revenueChange = previousRevenue > 0 ? Math.round(((currentRevenue - previousRevenue) / previousRevenue) * 100) : 0;
 
-    const currentExpenses = currExpenses.reduce((acc, e) => acc + e.amount, 0);
-    const previousExpenses = prevExpenses.reduce((acc, e) => acc + e.amount, 0);
+    const currentExpenses = currExpensesAgg._sum.amount || 0;
+    const previousExpenses = prevExpensesAgg._sum.amount || 0;
     const expensesChange = previousExpenses > 0 ? Math.round(((currentExpenses - previousExpenses) / previousExpenses) * 100) : 0;
 
     const currentNetProfit = currentRevenue - currentExpenses;

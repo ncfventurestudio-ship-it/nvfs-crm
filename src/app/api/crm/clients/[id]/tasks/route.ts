@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
+import { canAccessCrmRecord } from "@/lib/crm-query";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { AuditService } from "@/services/audit.service";
@@ -13,6 +15,12 @@ const createTaskSchema = z.object({
   assigneeId: z.string().nullable().optional(),
 });
 
+const patchTaskSchema = z.object({
+  taskId: z.string().min(1, "taskId is required"),
+  status: z.enum(["TODO", "IN_PROGRESS", "BLOCKED", "IN_REVIEW", "COMPLETED", "CANCELLED"]).optional(),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+});
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -21,14 +29,21 @@ export async function GET(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, false)) {
+      return errorResponse("Forbidden: CRM access required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const client = await db.client.findUnique({ where: { id } });
-    if (!client || client.organizationId !== user.employee.organizationId) {
+    if (!client || client.organizationId !== orgId) {
       return errorResponse("Client not found", "NOT_FOUND", 404);
+    }
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
+      return errorResponse("Forbidden: Access denied to client tasks", "FORBIDDEN", 403);
     }
 
     const tasks = await db.task.findMany({
-      where: { relatedClientId: id, organizationId: user.employee.organizationId },
+      where: { relatedClientId: id, organizationId: orgId },
       orderBy: { dueDate: "asc" },
       include: {
         assignee: { select: { id: true, firstName: true, lastName: true, designation: true } },
@@ -51,16 +66,27 @@ export async function POST(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const client = await db.client.findUnique({ where: { id } });
-    if (!client || client.organizationId !== user.employee.organizationId) {
+    if (!client || client.organizationId !== orgId) {
       return errorResponse("Client not found", "NOT_FOUND", 404);
+    }
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
+      return errorResponse("Forbidden: Access denied to modify client tasks", "FORBIDDEN", 403);
     }
 
     const body = await req.json();
     const parse = createTaskSchema.safeParse(body);
     if (!parse.success) {
       return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
+
+    if (parse.data.assigneeId) {
+      await assertRecordInOrg(db.employee, parse.data.assigneeId, orgId, "Task assignee");
     }
 
     const task = await db.task.create({
@@ -117,31 +143,41 @@ export async function PATCH(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const client = await db.client.findUnique({ where: { id } });
-    if (!client || client.organizationId !== user.employee.organizationId) {
+    if (!client || client.organizationId !== orgId) {
       return errorResponse("Client not found", "NOT_FOUND", 404);
+    }
+    if (!(await canAccessCrmRecord(user, client.ownerId))) {
+      return errorResponse("Forbidden: Access denied to modify client tasks", "FORBIDDEN", 403);
     }
 
     const body = await req.json();
-    const taskId = body.taskId;
-    if (!taskId) return errorResponse("taskId is required", "VALIDATION_ERROR", 400);
+    const parse = patchTaskSchema.safeParse(body);
+    if (!parse.success) {
+      return errorResponse(parse.error.issues[0].message, "VALIDATION_ERROR", 400);
+    }
+    const { taskId, status: newStatus, priority: newPriority } = parse.data;
 
     const existingTask = await db.task.findUnique({ where: { id: taskId } });
-    if (!existingTask || existingTask.organizationId !== client.organizationId) {
-      return errorResponse("Task not found", "NOT_FOUND", 404);
+    if (!existingTask || existingTask.organizationId !== client.organizationId || existingTask.relatedClientId !== client.id) {
+      return errorResponse("Task not found for this client", "NOT_FOUND", 404);
     }
 
     const updated = await db.task.update({
       where: { id: taskId },
       data: {
-        status: body.status || existingTask.status,
-        priority: body.priority || existingTask.priority,
-        completedAt: body.status === "COMPLETED" ? new Date() : existingTask.completedAt,
+        status: newStatus || existingTask.status,
+        priority: newPriority || existingTask.priority,
+        completedAt: newStatus === "COMPLETED" ? new Date() : existingTask.completedAt,
       },
     });
 
-    if (body.status === "COMPLETED" && existingTask.status !== "COMPLETED") {
+    if (newStatus === "COMPLETED" && existingTask.status !== "COMPLETED") {
       await db.crmActivity.create({
         data: {
           organizationId: client.organizationId,

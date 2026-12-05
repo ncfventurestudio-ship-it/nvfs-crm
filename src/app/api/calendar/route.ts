@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOfflineDevAuthEnabled } from "@/lib/auth";
 import { CalendarService } from "@/services/calendar.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -24,12 +24,15 @@ export async function GET(req: NextRequest) {
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
     if (!user.employee) {
+      if (!isOfflineDevAuthEnabled() && !user.activeCompany?.id) {
+        return errorResponse("Authenticated user has no active organization profile", "FORBIDDEN", 403);
+      }
       user.employee = {
         id: `emp_${user.id}`,
-        employeeNumber: "EMP-OFFLINE",
+        employeeNumber: "EMP-VIRTUAL",
         designation: user.roleName || "Corporate Staff",
-        organizationName: user.activeCompany?.name || "NFVS Enterprise",
-        organizationId: user.activeCompany?.id || "org_nfvs_corp",
+        organizationName: user.activeCompany?.name || "Organization",
+        organizationId: user.activeCompany?.id || "",
         firstName: user.email.split("@")[0] || "Team",
         lastName: "Member",
       } as any;
@@ -71,12 +74,15 @@ export async function POST(req: NextRequest) {
     if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
     if (!user.employee) {
+      if (!isOfflineDevAuthEnabled() && !user.activeCompany?.id) {
+        return errorResponse("Authenticated user has no active organization profile", "FORBIDDEN", 403);
+      }
       user.employee = {
         id: `emp_${user.id}`,
-        employeeNumber: "EMP-OFFLINE",
+        employeeNumber: "EMP-VIRTUAL",
         designation: user.roleName || "Corporate Staff",
-        organizationName: user.activeCompany?.name || "NFVS Enterprise",
-        organizationId: user.activeCompany?.id || "org_nfvs_corp",
+        organizationName: user.activeCompany?.name || "Organization",
+        organizationId: user.activeCompany?.id || "",
         firstName: user.email.split("@")[0] || "Team",
         lastName: "Member",
       } as any;

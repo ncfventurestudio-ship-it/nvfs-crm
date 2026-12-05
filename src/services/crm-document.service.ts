@@ -21,10 +21,11 @@ export class CrmDocumentService {
    */
   static async getDocuments(user: AuthenticatedUser, clientId: string) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const activities = await db.crmActivity.findMany({
       where: {
-        organizationId: user.employee.organizationId,
+        organizationId: orgId,
         clientId,
         type: "DOCUMENT",
       },
@@ -61,10 +62,24 @@ export class CrmDocumentService {
    */
   static async uploadDocument(user: AuthenticatedUser, data: CreateDocumentInput) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const client = await db.client.findUnique({ where: { id: data.clientId } });
     if (!client || client.organizationId !== orgId) throw new Error("Client account not found or unauthorized");
+
+    if (data.opportunityId) {
+      const opp = await db.opportunity.findFirst({
+        where: { id: data.opportunityId, organizationId: orgId },
+        select: { id: true },
+      });
+      if (!opp) throw new Error("Opportunity not found in active organization");
+    }
+
+    const safeUrl = data.fileUrl.trim();
+    const lowerUrl = safeUrl.toLowerCase();
+    if (lowerUrl.startsWith("javascript:") || lowerUrl.startsWith("data:") || lowerUrl.startsWith("vbscript:")) {
+      throw new Error("Unsafe file URL scheme rejected");
+    }
 
     const docName = (data.name || data.title || "Customer Document").trim();
 
@@ -148,12 +163,20 @@ export class CrmDocumentService {
   /**
    * Delete document entry
    */
-  static async deleteDocument(activityId: string, user: AuthenticatedUser) {
+  static async deleteDocument(activityId: string, user: AuthenticatedUser, clientId?: string) {
     if (!user.employee) throw new Error("Authenticated user has no employee profile");
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const activity = await db.crmActivity.findUnique({ where: { id: activityId } });
     if (!activity || activity.type !== "DOCUMENT") throw new Error("Document not found");
-    if (activity.organizationId !== user.employee.organizationId) throw new Error("Unauthorized");
+    if (activity.organizationId !== orgId) throw new Error("Unauthorized");
+    if (clientId && activity.clientId !== clientId) {
+      throw new Error("Document does not belong to the specified client");
+    }
+    const execRoles = ["SUPER_ADMIN", "CHAIRPERSON", "CEO", "ADMIN", "COO", "CMO"];
+    if (!execRoles.includes(user.roleCode) && activity.performedById !== user.employee.id) {
+      throw new Error("Forbidden: You do not have permission to delete this document");
+    }
 
     await db.crmActivity.delete({ where: { id: activityId } });
 

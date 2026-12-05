@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized } from "@/lib/auth";
+import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
 import { InvoiceService } from "@/services/invoice.service";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
@@ -12,6 +13,9 @@ export async function GET(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, false)) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
 
     const invoice = await InvoiceService.getInvoiceById(id, user);
     return successResponse(invoice);
@@ -29,9 +33,13 @@ export async function DELETE(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isFinanceAuthorized(user, true)) {
+      return errorResponse("Forbidden: Finance write permission required", "FORBIDDEN", 403);
+    }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const invoice = await db.invoice.findUnique({ where: { id } });
-    if (!invoice || invoice.organizationId !== user.employee.organizationId) {
+    if (!invoice || invoice.organizationId !== orgId) {
       return errorResponse("Invoice not found", "NOT_FOUND", 404);
     }
 

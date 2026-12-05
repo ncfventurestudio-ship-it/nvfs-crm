@@ -404,11 +404,15 @@ export class ProductService {
       const totalStock = product.inventoryItems.reduce((acc, item) => acc + item.quantity, 0);
 
       if (totalStock <= 0) {
-        // Find warehouse managers or admins to notify
+        // Find warehouse managers or admins within the product's organization
         const admins = await db.user.findMany({
           where: {
             role: { code: { in: ["SUPER_ADMIN", "ADMIN", "CFO", "COO"] } },
             isActive: true,
+            OR: [
+              { employee: { organizationId } },
+              { memberships: { some: { organizationId, status: "ACTIVE" } } },
+            ],
           },
           select: { id: true },
         });
@@ -427,6 +431,10 @@ export class ProductService {
           where: {
             role: { code: { in: ["SUPER_ADMIN", "ADMIN", "CFO", "COO"] } },
             isActive: true,
+            OR: [
+              { employee: { organizationId } },
+              { memberships: { some: { organizationId, status: "ACTIVE" } } },
+            ],
           },
           select: { id: true },
         });

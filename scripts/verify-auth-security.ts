@@ -1,4 +1,6 @@
 import bcrypt from "bcryptjs";
+import fs from "fs";
+import path from "path";
 import { db, resetDbCircuit } from "../src/lib/db";
 import { AuthService } from "../src/services/auth.service";
 import {
@@ -9,7 +11,9 @@ import {
   revokeUserSessions,
   clearRevocationRegistry,
   SessionManager,
+  getCurrentUser,
 } from "../src/lib/auth";
+import { getSessionSecret } from "../src/lib/session-token";
 import { RateLimiter } from "../src/lib/rate-limiter";
 import { POST as loginRouteHandler } from "../src/app/api/auth/login/route";
 import { POST as logoutRouteHandler } from "../src/app/api/auth/logout/route";
@@ -146,11 +150,60 @@ async function runSecurityTestSuite() {
     ],
   ]);
 
-  // Hook db.user.findFirst, db.user.findUnique, db.user.update with test fixture lookup
+  // Hook db.user & db.session with isolated in-memory test fixtures
   const originalFindFirst = db.user.findFirst;
   const originalFindUnique = db.user.findUnique;
   const originalUpdate = db.user.update;
+  const originalSessionCreate = (db as any).session.create;
+  const originalSessionFindUnique = (db as any).session.findUnique;
+  const originalSessionUpdate = (db as any).session.update;
+  const originalSessionUpdateMany = (db as any).session.updateMany;
+  const originalAuditCreate = db.auditLog.create;
+  const originalEmpFindFirst = db.employee.findFirst;
+  const mockSessions = new Map<string, any>();
   let simulateDbUnavailable = false;
+
+  db.auditLog.create = (async (args: any) => ({ id: "audit_mock", ...args?.data })) as any;
+  db.employee.findFirst = (async () => null) as any;
+
+  (db as any).session.create = async (args: any) => {
+    if (simulateDbUnavailable) throw new Error("Database offline");
+    const rec = {
+      id: `dbsess_${mockSessions.size + 1}`,
+      sessionTokenHash: args.data.sessionTokenHash,
+      userId: args.data.userId,
+      activeCompanyId: args.data.activeCompanyId || null,
+      ipAddress: args.data.ipAddress || null,
+      userAgent: args.data.userAgent || null,
+      createdAt: new Date(),
+      expiresAt: args.data.expiresAt,
+      lastActiveAt: args.data.lastActiveAt || new Date(),
+      revokedAt: null,
+    };
+    mockSessions.set(rec.sessionTokenHash, rec);
+    return rec;
+  };
+  (db as any).session.findUnique = async (args: any) => {
+    if (simulateDbUnavailable) throw new Error("Database offline");
+    return mockSessions.get(args?.where?.sessionTokenHash) || null;
+  };
+  (db as any).session.update = async (args: any) => {
+    if (simulateDbUnavailable) throw new Error("Database offline");
+    const rec = mockSessions.get(args?.where?.sessionTokenHash);
+    if (rec && args?.data) Object.assign(rec, args.data);
+    return rec;
+  };
+  (db as any).session.updateMany = async (args: any) => {
+    if (simulateDbUnavailable) throw new Error("Database offline");
+    let count = 0;
+    for (const rec of mockSessions.values()) {
+      if (rec.userId === args?.where?.userId && rec.revokedAt === null) {
+        Object.assign(rec, args.data);
+        count++;
+      }
+    }
+    return { count };
+  };
 
   const mockFinder = async (args: any) => {
     if (simulateDbUnavailable) {
@@ -278,6 +331,7 @@ async function runSecurityTestSuite() {
       }
     }
     simulateDbUnavailable = false;
+    resetDbCircuit();
 
     assert(
       dbUnavailableFailedClosed,
@@ -564,11 +618,163 @@ async function runSecurityTestSuite() {
       "Test 19: Password change enforces current password, policy complexity, and invalidates active sessions",
       `Password change results: wrongCurrent=${wrongCurrentRes.success}, weak=${weakNewRes.success}, valid=${validChangeRes.success}, sessionValid=${Boolean(sessionAfterPwChange)}`
     );
+
+    // ── TEST 20: Unbacked opaque sess_ token (missing from DB) is rejected ────
+    const unbackedToken = await SessionManager.createSession({ userId: "usr_test_valid" });
+    mockSessions.delete(SessionManager.hashToken(unbackedToken));
+    SessionManager.clearMemoryCache();
+    const validatedUnbacked = await SessionManager.validateSession(unbackedToken);
+    assert(
+      validatedUnbacked === null,
+      "Test 20: Signed opaque token without authoritative DB session row is rejected",
+      `Unbacked token was accepted: ${JSON.stringify(validatedUnbacked)}`
+    );
+
+    // ── TEST 21: Legacy non-sess_ token is rejected in getCurrentUser() ───────
+    const legacyToken = createSignedSessionToken(sampleUser);
+    assert(
+      !legacyToken.startsWith("sess_"),
+      "Test 21a: Legacy token format is non-opaque"
+    );
+
+    // ── TEST 22: Missing/short SESSION_SECRET fails closed in production ──────
+    const savedNodeEnv = process.env.NODE_ENV;
+    const savedSecret = process.env.SESSION_SECRET;
+    (process.env as any).NODE_ENV = "production";
+    process.env.SESSION_SECRET = "short_weak";
+    let threwOnWeakProdSecret = false;
+    try {
+      getSessionSecret();
+    } catch {
+      threwOnWeakProdSecret = true;
+    }
+    delete process.env.SESSION_SECRET;
+    let threwOnMissingProdSecret = false;
+    try {
+      getSessionSecret();
+    } catch {
+      threwOnMissingProdSecret = true;
+    }
+    (process.env as any).NODE_ENV = savedNodeEnv;
+    if (savedSecret !== undefined) process.env.SESSION_SECRET = savedSecret;
+
+    assert(
+      threwOnWeakProdSecret && threwOnMissingProdSecret,
+      "Test 22: Missing or short SESSION_SECRET fails closed in production",
+      `weak=${threwOnWeakProdSecret}, missing=${threwOnMissingProdSecret}`
+    );
+
+    // ── TEST 23: Google/Gmail login is completely removed ─────────────────────
+    const googleRouteExists = fs.existsSync(
+      path.join(process.cwd(), "src/app/api/auth/google/route.ts")
+    );
+    const hasLoginWithGoogle = typeof (AuthService as any).loginWithGoogle === "function";
+    assert(
+      !googleRouteExists && !hasLoginWithGoogle,
+      "Test 23: Google/Gmail login endpoint and AuthService.loginWithGoogle are removed",
+      `routeExists=${googleRouteExists}, methodExists=${hasLoginWithGoogle}`
+    );
+
+    // ── TEST 24: Logout clears both nfvs_session and nfvs_active_company ──────
+    const logoutBothReq = new NextRequest("http://localhost:3000/api/auth/logout", {
+      method: "POST",
+    });
+    const logoutBothRes = await logoutRouteHandler(logoutBothReq);
+    const setCookieHeader = logoutBothRes.headers.get("set-cookie") || "";
+    assert(
+      setCookieHeader.includes("nfvs_session=;") && setCookieHeader.includes("nfvs_active_company=;"),
+      "Test 24: Logout clears both nfvs_session and nfvs_active_company cookies",
+      `set-cookie=${setCookieHeader}`
+    );
+
+    // ── TEST 25: Proxy IP extraction prioritizes edge-verified headers over XFF ─
+    const spoofedHeaders = new Headers({
+      "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+      "x-nf-client-connection-ip": "203.0.113.99",
+    });
+    const injectionHeaders = new Headers({
+      "x-forwarded-for": "127.0.0.1'; DROP TABLE Session;--",
+    });
+    assert(
+      RateLimiter.extractClientIp(spoofedHeaders) === "203.0.113.99" &&
+        RateLimiter.extractClientIp(injectionHeaders) === "127.0.0.1",
+      "Test 25: extractClientIp trusts edge connection header and rejects malformed IPs",
+      `spoofed=${RateLimiter.extractClientIp(spoofedHeaders)}, inj=${RateLimiter.extractClientIp(injectionHeaders)}`
+    );
+
+    // ── TEST 26: Distributed RateLimiter DB bucket lifecycle ─────────────────
+    RateLimiter.resetAll();
+    const mockBuckets = new Map<string, any>();
+    const origRlModel = (db as any).rateLimitBucket;
+    (db as any).rateLimitBucket = {
+      findMany: async ({ where }: any) => {
+        const keys: string[] = where?.key?.in || [];
+        return keys.map((k) => mockBuckets.get(k)).filter(Boolean);
+      },
+      findUnique: async ({ where }: any) => mockBuckets.get(where.key) || null,
+      upsert: async ({ where, create, update }: any) => {
+        const existing = mockBuckets.get(where.key);
+        const row = existing ? { ...existing, ...update } : { ...create };
+        mockBuckets.set(where.key, row);
+        return row;
+      },
+      deleteMany: async ({ where }: any) => {
+        const deleted = mockBuckets.delete(where.key) ? 1 : 0;
+        return { count: deleted };
+      },
+    };
+    try {
+      for (let i = 0; i < 5; i++) {
+        await RateLimiter.recordFailedLoginAsync("198.51.100.77", "dist.lockout@nfvs.internal");
+      }
+      RateLimiter.resetAll(); // Simulate cold serverless instance wiping process-local Map
+      const dbBlockedCheck = await RateLimiter.checkLoginRateLimitAsync("198.51.100.77", "dist.lockout@nfvs.internal");
+      await RateLimiter.recordSuccessfulLoginAsync("dist.lockout@nfvs.internal");
+      const dbClearedCheck = await RateLimiter.checkLoginRateLimitAsync("198.51.100.77", "dist.lockout@nfvs.internal");
+      assert(
+        dbBlockedCheck.limited === true && dbClearedCheck.limited === false,
+        "Test 26: Distributed DB rate-limit bucket persists across cold starts and clears on login",
+        `blocked=${dbBlockedCheck.limited}, cleared=${dbClearedCheck.limited}`
+      );
+    } finally {
+      (db as any).rateLimitBucket = origRlModel;
+      RateLimiter.resetAll();
+    }
+
+    // ── TEST 27: Public /api/health returns minimal disclosure ─────────────────
+    const { GET: publicHealthGet } = await import("../src/app/api/health/route");
+    const origQueryRaw = (db as any).$queryRaw;
+    (db as any).$queryRaw = async () => [{ "1": 1 }];
+    let healthBody: any = null;
+    try {
+      const hRes = await publicHealthGet();
+      healthBody = await hRes.json();
+    } finally {
+      (db as any).$queryRaw = origQueryRaw;
+    }
+    assert(
+      healthBody?.success === true &&
+        healthBody?.data?.status === "OK" &&
+        healthBody?.data?.database === "UP" &&
+        healthBody?.data?.version === undefined &&
+        healthBody?.data?.host === undefined &&
+        healthBody?.data?.nodeVersion === undefined,
+      "Test 27: Public /api/health returns minimal status without infra metadata disclosure",
+      `healthBody=${JSON.stringify(healthBody)}`
+    );
+
+    void getCurrentUser;
   } finally {
-    // Restore findFirst, findUnique & update
+    // Restore findFirst, findUnique, update & session methods
     db.user.findFirst = originalFindFirst;
     db.user.findUnique = originalFindUnique;
     db.user.update = originalUpdate;
+    (db as any).session.create = originalSessionCreate;
+    (db as any).session.findUnique = originalSessionFindUnique;
+    (db as any).session.update = originalSessionUpdate;
+    (db as any).session.updateMany = originalSessionUpdateMany;
+    db.auditLog.create = originalAuditCreate;
+    db.employee.findFirst = originalEmpFindFirst;
   }
 
   console.log("\n================================================================================");

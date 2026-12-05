@@ -18,11 +18,20 @@ export async function GET(req: NextRequest) {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
+    const isHrOrExec = ["SUPER_ADMIN", "ADMIN", "CHAIRPERSON", "CEO", "HR", "COO", "CFO"].includes(user.roleCode);
+    const isDeptHead = user.roleCode === "DEPARTMENT_HEAD";
+    if (!isHrOrExec && !isDeptHead) {
+      return errorResponse("Forbidden: HR, Department Head, or Executive privileges required", "FORBIDDEN", 403);
+    }
+
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status");
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
 
     const where: any = { organizationId: orgId };
+    if (isDeptHead && !isHrOrExec && user.employee.departmentId) {
+      where.responsibleDepartmentId = user.employee.departmentId;
+    }
     if (status && status !== "ALL") where.status = status;
 
     const records = await db.complianceRecord.findMany({

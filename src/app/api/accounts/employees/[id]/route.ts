@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized } from "@/lib/auth";
 import { AccountsService } from "@/services/accounts.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -13,6 +13,10 @@ export async function GET(
 
     const { id } = await params;
     if (!id) return errorResponse("Employee ID is required", "BAD_REQUEST", 400);
+
+    if (!isFinanceAuthorized(user, false) && user.employee?.id !== id) {
+      return errorResponse("Forbidden: Finance access required", "FORBIDDEN", 403);
+    }
 
     const data = await AccountsService.getEmployeeFinancialProfile(user, id);
     return successResponse(data);

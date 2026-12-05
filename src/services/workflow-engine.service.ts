@@ -136,12 +136,23 @@ export class WorkflowEngineService {
             });
             targetUserIds = users.map((u) => u.id);
           } else if (action.target) {
-            targetUserIds = [action.target];
+            const targetUser = await db.user.findFirst({
+              where: {
+                id: action.target,
+                isActive: true,
+                OR: [
+                  { employee: { organizationId } },
+                  { memberships: { some: { organizationId, status: "ACTIVE" } } },
+                ],
+              },
+              select: { id: true },
+            });
+            if (targetUser) targetUserIds = [targetUser.id];
           } else if (record.ownerId || record.assigneeId || record.createdById) {
-            // Find user from employee owner
+            // Find user from employee owner within the same organization
             const empId = record.ownerId || record.assigneeId || record.createdById;
-            const emp = await db.employee.findUnique({
-              where: { id: empId },
+            const emp = await db.employee.findFirst({
+              where: { id: empId, organizationId },
               select: { userId: true },
             });
             if (emp?.userId) targetUserIds = [emp.userId];
@@ -193,7 +204,15 @@ export class WorkflowEngineService {
           const title = this.interpolate(action.payload.title || `Task from ${workflowName}`, record);
           const description = this.interpolate(action.payload.description || `Generated automatically by ${workflowName}`, record);
           
-          let assigneeId = action.target || record.ownerId || record.assigneeId || systemEmp.id;
+          let assigneeId = systemEmp.id;
+          const candidateAssignee = action.target || record.ownerId || record.assigneeId;
+          if (candidateAssignee) {
+            const validAssignee = await db.employee.findFirst({
+              where: { id: candidateAssignee, organizationId },
+              select: { id: true },
+            });
+            if (validAssignee) assigneeId = validAssignee.id;
+          }
           if (action.targetRole) {
             const roleEmp = await db.employee.findFirst({
               where: {
@@ -209,6 +228,17 @@ export class WorkflowEngineService {
           const dueDate = new Date();
           dueDate.setDate(dueDate.getDate() + (action.payload.dueDays || 3));
 
+          const validDept = record.departmentId
+            ? await db.department.findFirst({ where: { id: record.departmentId, organizationId }, select: { id: true } })
+            : null;
+          const candidateOpId = record.operationId || (record.operationCode ? record.id : null);
+          const validOp = candidateOpId
+            ? await db.operation.findFirst({ where: { id: candidateOpId, organizationId }, select: { id: true } })
+            : null;
+          const validClient = record.clientId
+            ? await db.client.findFirst({ where: { id: record.clientId, organizationId }, select: { id: true } })
+            : null;
+
           const task = await db.task.create({
             data: {
               organizationId,
@@ -219,9 +249,9 @@ export class WorkflowEngineService {
               priority: action.payload.priority || action.priority || "MEDIUM",
               status: "TODO",
               dueDate,
-              departmentId: record.departmentId || systemEmp.departmentId || null,
-              operationId: record.operationId || (record.operationCode ? record.id : null),
-              relatedClientId: record.clientId || null,
+              departmentId: validDept?.id || systemEmp.departmentId || null,
+              operationId: validOp?.id || null,
+              relatedClientId: validClient?.id || null,
             },
           });
 
@@ -308,11 +338,11 @@ export class WorkflowEngineService {
           const entityType = action.payload.entityType;
 
           if (entityType === "Lead" && record.id) {
-            await db.lead.update({ where: { id: record.id }, data: { status: targetStatus } });
+            await db.lead.updateMany({ where: { id: record.id, organizationId }, data: { status: targetStatus } });
           } else if (entityType === "Task" && record.id) {
-            await db.task.update({ where: { id: record.id }, data: { status: targetStatus } });
+            await db.task.updateMany({ where: { id: record.id, organizationId }, data: { status: targetStatus } });
           } else if (entityType === "Operation" && record.id) {
-            await db.operation.update({ where: { id: record.id }, data: { status: targetStatus } });
+            await db.operation.updateMany({ where: { id: record.id, organizationId }, data: { status: targetStatus } });
           }
 
           return { success: true, details: { entityType, newStatus: targetStatus } };
@@ -543,9 +573,9 @@ export class WorkflowEngineService {
     if (filters.status && filters.status !== "ALL") where.status = filters.status;
     if (filters.search && filters.search.trim()) {
       where.OR = [
-        { name: { contains: filters.search.trim(), mode: "insensitive" } },
-        { description: { contains: filters.search.trim(), mode: "insensitive" } },
-        { code: { contains: filters.search.trim(), mode: "insensitive" } },
+        { name: { contains: filters.search.trim() } },
+        { description: { contains: filters.search.trim() } },
+        { code: { contains: filters.search.trim() } },
       ];
     }
 

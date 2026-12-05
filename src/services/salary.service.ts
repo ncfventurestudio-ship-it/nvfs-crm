@@ -138,6 +138,16 @@ export class SalaryService {
       throw new Error("Access Denied: You do not have authorization to view this personnel salary information.");
     }
 
+    const actorOrgId = requestingUser.activeCompany?.id || requestingUser.employee?.organizationId;
+    const targetEmp = await db.employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true, organizationId: true },
+    });
+    if (!targetEmp) return null;
+    if (requestingUser.roleCode !== "SUPER_ADMIN" && targetEmp.organizationId !== actorOrgId) {
+      throw new Error("Access Denied: Employee belongs to another organization.");
+    }
+
     const assignment = await db.employeeSalaryStructure.findFirst({
       where: { employeeId, isActive: true },
       include: {
@@ -179,6 +189,8 @@ export class SalaryService {
    */
   static async assignSalaryPackage({
     actorId,
+    organizationId,
+    isSuperAdmin = false,
     employeeId,
     salaryStructureId,
     baseSalary,
@@ -189,6 +201,8 @@ export class SalaryService {
     effectiveFrom,
   }: {
     actorId: string;
+    organizationId?: string;
+    isSuperAdmin?: boolean;
     employeeId: string;
     salaryStructureId: string;
     baseSalary: number;
@@ -198,6 +212,19 @@ export class SalaryService {
     taxIdNumber?: string;
     effectiveFrom?: Date | string;
   }) {
+    const [targetEmp, targetStructure] = await Promise.all([
+      db.employee.findUnique({ where: { id: employeeId }, select: { id: true, organizationId: true } }),
+      db.salaryStructure.findUnique({ where: { id: salaryStructureId }, select: { id: true, organizationId: true } }),
+    ]);
+
+    if (!targetEmp) throw new Error("Target employee not found");
+    if (!targetStructure) throw new Error("Salary structure not found");
+    if (!isSuperAdmin && organizationId && (targetEmp.organizationId !== organizationId || targetStructure.organizationId !== organizationId)) {
+      throw new Error("Access Denied: Cross-organization salary assignment is forbidden.");
+    }
+    if (targetEmp.organizationId !== targetStructure.organizationId) {
+      throw new Error("Access Denied: Salary structure belongs to a different organization than the employee.");
+    }
     // 1. Deactivate prior structures for this employee
     await db.employeeSalaryStructure.updateMany({
       where: { employeeId, isActive: true },

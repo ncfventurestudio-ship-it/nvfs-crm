@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOperationsAuthorized } from "@/lib/auth";
 import { OperationService } from "@/services/operation.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { hasPermission, PERMISSIONS } from "@/lib/rbac";
@@ -59,6 +59,7 @@ export async function PATCH(
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
     if (
+      !isOperationsAuthorized(user, true) &&
       !hasPermission(user.roleCode as any, PERMISSIONS.OPERATIONS_WRITE) &&
       !hasPermission(user.roleCode as any, PERMISSIONS.OPERATIONS_UPDATE)
     ) {
@@ -89,6 +90,7 @@ export async function DELETE(
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
     if (
+      !isOperationsAuthorized(user, true) &&
       !hasPermission(user.roleCode as any, PERMISSIONS.OPERATIONS_WRITE) &&
       !hasPermission(user.roleCode as any, PERMISSIONS.OPERATIONS_DELETE)
     ) {

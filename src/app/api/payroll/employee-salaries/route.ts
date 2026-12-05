@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
       return errorResponse("Forbidden: Salary directory is restricted to authorized executive roles", "FORBIDDEN", 403);
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = user.activeCompany?.id || user.employee.organizationId;
     const assignments = await db.employeeSalaryStructure.findMany({
       where: {
         isActive: true,
@@ -83,6 +83,8 @@ export async function POST(req: NextRequest) {
 
     const assignment = await SalaryService.assignSalaryPackage({
       actorId: user.id,
+      organizationId: user.activeCompany?.id || user.employee.organizationId,
+      isSuperAdmin: user.roleCode === "SUPER_ADMIN",
       employeeId: parse.data.employeeId,
       salaryStructureId: parse.data.salaryStructureId,
       baseSalary: parse.data.baseSalary,
@@ -96,6 +98,7 @@ export async function POST(req: NextRequest) {
     return successResponse(assignment, 201);
   } catch (error: any) {
     console.error("[Employee Salary Assignment Error]:", error);
-    return errorResponse(error.message || "Failed to assign salary package", "BAD_REQUEST", 400);
+    const status = error.message?.includes("Access Denied") ? 403 : 400;
+    return errorResponse(error.message || "Failed to assign salary package", status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
   }
 }

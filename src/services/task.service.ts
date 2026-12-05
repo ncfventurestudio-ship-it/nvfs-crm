@@ -3,6 +3,7 @@ import { AuthenticatedUser } from "@/types";
 import { EventBusService } from "./event-bus.service";
 import { AuditService } from "./audit.service";
 import { parseCrmDateRange } from "@/lib/crm-query";
+import { RbacService } from "./rbac.service";
 
 export interface CreateTaskInput {
   title: string;
@@ -347,9 +348,9 @@ export class TaskService {
         ...(where.AND || []),
         {
           OR: [
-            { title: { contains: clean, mode: "insensitive" } },
-            { description: { contains: clean, mode: "insensitive" } },
-            { client: { name: { contains: clean, mode: "insensitive" } } },
+            { title: { contains: clean } },
+            { description: { contains: clean } },
+            { client: { name: { contains: clean } } },
           ],
         },
       ];
@@ -776,6 +777,19 @@ export class TaskService {
     const userOrgId = this.getOrgId(user);
     if (task.organizationId !== userOrgId) {
       throw new Error("Unauthorized");
+    }
+
+    const empId = user.employee.id;
+    const isLeadership = user.roleLevel >= 75 || ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CTO", "CFO", "CMO"].includes(user.roleCode);
+    const isSameDeptHead = user.roleCode === "DEPARTMENT_HEAD" && task.departmentId && task.departmentId === user.employee.departmentId;
+    const isInvolved = task.creatorId === empId || task.assigneeId === empId;
+    let isManagerOfAssignee = false;
+    if (!isLeadership && !isSameDeptHead && !isInvolved && user.roleCode === "MANAGER" && task.assigneeId) {
+      const subs = await RbacService.getSubordinateIds(empId);
+      isManagerOfAssignee = subs.includes(task.assigneeId);
+    }
+    if (!isLeadership && !isSameDeptHead && !isInvolved && !isManagerOfAssignee) {
+      throw new Error("Forbidden: You do not have permission to comment on this task");
     }
 
     const comment = await db.taskComment.create({

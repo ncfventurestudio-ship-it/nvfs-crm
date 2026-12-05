@@ -1,14 +1,14 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser, hashPassword, generateSecureTemporaryPassword } from "@/lib/auth";
+import { getCurrentUser, hashPassword, generateSecureTemporaryPassword, invalidateUserSessionCache, SessionManager, revokeUserSessions } from "@/lib/auth";
+import { enforceCompanyIsolation, TenantIsolationError } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
-import { EmployeeStore } from "@/lib/employee-store";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
 import { z } from "zod";
 
 const schema = z.object({
-  customPassword: z.string().optional(),
+  customPassword: z.string().min(8).optional(),
 });
 
 export async function POST(
@@ -29,78 +29,45 @@ export async function POST(
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const parse = schema.safeParse(body);
-
-    let employee: any = null;
-    try {
-      employee = await Promise.race([
-        db.employee.findUnique({
-          where: { id },
-          include: {
-            user: { include: { role: true } },
-            organization: true,
-          },
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("DB timeout")), 600)),
-      ]);
-    } catch {
-      // Graceful fallback to EmployeeStore
+    if (body?.customPassword !== undefined && !parse.success) {
+      return errorResponse("Custom password must be at least 8 characters", "VALIDATION_ERROR", 400);
     }
 
-    if (!employee) {
-      const storedEmp = EmployeeStore.getById(id) || EmployeeStore.findByEmailOrNumber(id);
-      if (storedEmp) {
-        employee = storedEmp;
-      }
-    }
+    const employee = await db.employee.findUnique({
+      where: { id },
+      include: {
+        user: { include: { role: true } },
+        organization: true,
+      },
+    });
 
     if (!employee) {
       return errorResponse("Employee not found", "NOT_FOUND", 404);
     }
 
-    const newPassword = parse.success && parse.data.customPassword && parse.data.customPassword.trim().length >= 6
+    enforceCompanyIsolation(user, employee.organizationId);
+
+    if (employee.user?.role?.code === "SUPER_ADMIN" && user.roleCode !== "SUPER_ADMIN") {
+      return errorResponse("Forbidden: Only Super Administrators can reset Super Administrator credentials", "FORBIDDEN", 403);
+    }
+
+    const newPassword = parse.success && parse.data.customPassword
       ? parse.data.customPassword.trim()
       : generateSecureTemporaryPassword();
 
-    // Update password hash
     const passwordHash = await hashPassword(newPassword);
 
-    try {
-      const userId = employee.user?.id || employee.userId;
-      if (userId) {
-        await db.user.update({
-          where: { id: userId },
-          data: { passwordHash, isActive: true },
-        });
-      }
-    } catch (dbErr: any) {
-      console.warn("[Resend Credentials] DB update warning:", dbErr.message);
-    }
-
-    // Always synchronize with resilient EmployeeStore
-    const empInStore =
-      EmployeeStore.getById(employee.id) ||
-      EmployeeStore.findByEmailOrNumber(employee.email || employee.id);
-
-    if (empInStore) {
-      EmployeeStore.update(empInStore.id, {
-        passwordHash,
-        user: empInStore.user
-          ? {
-              ...empInStore.user,
-              passwordHash,
-              isActive: true,
-            }
-          : {
-              id: `usr_${empInStore.id}`,
-              email: empInStore.email,
-              isActive: true,
-              passwordHash,
-              role: { code: "EMPLOYEE", name: "Staff Employee", level: 10 },
-            },
+    const userId = employee.user?.id || employee.userId;
+    if (userId) {
+      await db.user.update({
+        where: { id: userId },
+        data: { passwordHash, isActive: true },
       });
+      revokeUserSessions(userId);
+      invalidateUserSessionCache(userId);
+      await SessionManager.revokeAllUserSessions(userId).catch(() => {});
     }
 
-    // Send credentials email
     const emailResult = await EmailService.sendEmployeeWelcomeCredentials({
       employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
       employeeEmail: employee.email,
@@ -114,6 +81,7 @@ export async function POST(
 
     await AuditService.logMutation({
       actorId: user.id,
+      organizationId: employee.organizationId,
       action: "CREDENTIALS_EMAIL_FORWARDED",
       entity: "Employee",
       entityId: employee.id,
@@ -130,7 +98,10 @@ export async function POST(
       simulated: emailResult.simulated,
     });
   } catch (error: any) {
+    if (error instanceof TenantIsolationError) {
+      return errorResponse(error.message, "FORBIDDEN", 403);
+    }
     console.error("[Resend Credentials Error]:", error);
-    return errorResponse(error.message || "Failed to forward credentials", "INTERNAL_ERROR", 500);
+    return errorResponse("Failed to forward credentials", "INTERNAL_ERROR", 500);
   }
 }

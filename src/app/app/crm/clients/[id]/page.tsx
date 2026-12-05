@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { CrmNav } from "@/modules/crm/components/crm-nav";
+import { fetchCrmEmployees } from "@/lib/crm-cache";
 import {
   Building,
   Users,
@@ -155,11 +156,8 @@ export default function Client360Page() {
   };
 
   const fetchEmployees = async () => {
-    try {
-      const res = await fetch("/api/employees?limit=100");
-      const json = await res.json();
-      if (json.success) setEmployees(json.data.employees);
-    } catch {}
+    const cachedList = await fetchCrmEmployees();
+    setEmployees(cachedList);
   };
 
   const fetchProposals = async () => {

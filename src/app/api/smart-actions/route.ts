@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { EventBusService } from "@/services/event-bus.service";
 import { AuditService } from "@/services/audit.service";
 import { EscalationEngineService } from "@/services/escalation-engine.service";
@@ -20,13 +21,26 @@ export async function POST(req: NextRequest) {
       return errorResponse("Missing required parameters: actionType, entityType, entityId", "VALIDATION_ERROR", 400);
     }
 
-    const orgId = user.employee.organizationId;
+    const orgId = resolveAuthorizedOrgId(user);
+    if (entityType === "Client") {
+      await assertRecordInOrg(db.client, entityId, orgId, "Client");
+    } else if (entityType === "Operation") {
+      await assertRecordInOrg(db.operation, entityId, orgId, "Operation");
+    } else if (entityType === "Task") {
+      await assertRecordInOrg(db.task, entityId, orgId, "Task");
+    } else if (entityType === "Invoice") {
+      await assertRecordInOrg(db.invoice, entityId, orgId, "Invoice");
+    }
+
     let resultDetails: any = {};
 
     switch (actionType) {
       case "CREATE_FOLLOWUP_TASK": {
+        if (payload?.assigneeId) {
+          await assertRecordInOrg(db.employee, payload.assigneeId, orgId, "Assignee");
+        }
         const dueDate = new Date();
-        dueDate.setDate(dueDate.getDate() + (payload?.dueDays || 3));
+        dueDate.setDate(dueDate.getDate() + (Number(payload?.dueDays) || 3));
 
         const task = await db.task.create({
           data: {
@@ -46,6 +60,10 @@ export async function POST(req: NextRequest) {
       }
 
       case "NOTIFY_EXECUTIVE": {
+        const execOrLead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "CFO", "CTO", "CMO", "COO", "DEPARTMENT_HEAD", "MANAGER", "HR"];
+        if (!execOrLead.includes(user.roleCode)) {
+          return errorResponse("Forbidden: Only managers or leadership can send executive alerts", "FORBIDDEN", 403);
+        }
         const role = payload?.targetRole || "CEO";
         const execs = await db.user.findMany({
           where: {
@@ -104,6 +122,9 @@ export async function POST(req: NextRequest) {
       resultDetails,
     });
   } catch (error: any) {
+    if (error?.statusCode === 403 || error?.name === "TenantIsolationError") {
+      return errorResponse(error.message || "Forbidden", "FORBIDDEN", 403);
+    }
     console.error("[Smart Actions POST Error]:", error);
     return errorResponse(error.message || "Failed to execute smart action", "SMART_ACTION_ERROR", 500);
   }

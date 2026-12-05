@@ -24,6 +24,14 @@ import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ALLOW_DESTRUCTIVE_DB_SCRIPT !== "YES_DELETE_NON_PROD"
+  ) {
+    throw new Error(
+      "BLOCKED: clean-dummy-data.mjs deletes CRM/HR/Finance/Inventory records. Set NODE_ENV !== 'production' and ALLOW_DESTRUCTIVE_DB_SCRIPT=YES_DELETE_NON_PROD."
+    );
+  }
   console.log("🧹 Starting dummy data cleanup...\n");
 
   // ─── CRM ──────────────────────────────────────────────────────────────────

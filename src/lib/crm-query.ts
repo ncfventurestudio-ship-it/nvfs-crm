@@ -166,6 +166,20 @@ export function calculatePaginationMeta(
   };
 }
 
+export async function canAccessCrmRecord(
+  user: AuthenticatedUser,
+  ownerId?: string | null
+): Promise<boolean> {
+  if (isCrmExecutive(user) || user.roleCode === "DEPARTMENT_HEAD") return true;
+  const empId = user.employee?.id || user.id;
+  if (ownerId && ownerId === empId) return true;
+  if (user.roleCode === "MANAGER" && ownerId) {
+    const subs = await RbacService.getSubordinateIds(empId);
+    if (subs.includes(ownerId)) return true;
+  }
+  return false;
+}
+
 /**
  * Helper to determine if an authenticated user has executive CRM privileges.
  */
@@ -204,16 +218,8 @@ export async function buildCrmScopeFilter(
     return filter;
   }
 
-  // Executives have organization-wide visibility by default
-  if (isExec) {
-    if (options.requestedOwnerId && options.requestedOwnerId !== "ALL") {
-      filter[ownerField] = options.requestedOwnerId;
-    }
-    return filter;
-  }
-
-  // Department Heads
-  if (isDeptHead) {
+  // Executives and CRM department heads have organization-wide visibility
+  if (isExec || isDeptHead) {
     if (options.requestedOwnerId && options.requestedOwnerId !== "ALL") {
       filter[ownerField] = options.requestedOwnerId;
     }

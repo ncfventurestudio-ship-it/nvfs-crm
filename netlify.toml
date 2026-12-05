@@ -2,6 +2,5 @@
   command = "npm run build"
 
 [build.environment]
-  SECRETS_SCAN_ENABLED = "false"
-  SECRETS_SCAN_OMIT_KEYS = "DATABASE_URL,DIRECT_URL"
+  SECRETS_SCAN_ENABLED = "true"
   SECRETS_SCAN_OMIT_PATHS = ".netlify/**"

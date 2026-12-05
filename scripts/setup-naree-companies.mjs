@@ -23,7 +23,7 @@ async function main() {
       OR: [
         { code: "NFVS" },
         { code: "APEX-TECH" },
-        { name: { contains: "Venture Studio", mode: "insensitive" } },
+        { name: { contains: "Venture Studio" } },
       ],
     },
   });
@@ -62,7 +62,7 @@ async function main() {
       OR: [
         { code: "NAREE" },
         { code: "BEACON-BIO" },
-        { name: { contains: "Naree Foundation", mode: "insensitive" }, code: { not: "NFVS" } },
+        { name: { contains: "Naree Foundation" }, code: { not: "NFVS" } },
       ],
     },
   });

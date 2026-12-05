@@ -1,4 +1,5 @@
 import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
+import { sumOrgInvoiceRevenue } from "@/lib/finance-aggregate";
 import { AuthenticatedUser } from "@/types";
 import { FinanceService } from "./finance.service";
 
@@ -127,10 +128,10 @@ export class ExecutiveDashboardService {
 
     try {
       const [
-        invoices,
-        prevInvoices,
-        expenses,
-        prevExpenses,
+        revenue,
+        prevRevenue,
+        expensesAgg,
+        prevExpensesAgg,
         strategicProjects,
         internationalClients,
         majorContracts,
@@ -138,21 +139,15 @@ export class ExecutiveDashboardService {
         boardApprovals,
         departments,
       ] = await Promise.all([
-      db.invoice.findMany({
-        where: { organizationId: orgId, invoiceDate: { gte: currentStart, lte: currentEnd }, status: { not: "CANCELLED" } },
-        select: { total: true, balance: true, paidAmount: true },
-      }),
-      db.invoice.findMany({
-        where: { organizationId: orgId, invoiceDate: { gte: prevStart, lte: prevEnd }, status: { not: "CANCELLED" } },
-        select: { total: true, paidAmount: true },
-      }),
-      db.expense.findMany({
+      sumOrgInvoiceRevenue(orgId, currentStart, currentEnd),
+      sumOrgInvoiceRevenue(orgId, prevStart, prevEnd),
+      db.expense.aggregate({
         where: { organizationId: orgId, date: { gte: currentStart, lte: currentEnd }, status: { in: ["APPROVED", "PAID"] } },
-        select: { amount: true },
+        _sum: { amount: true },
       }),
-      db.expense.findMany({
+      db.expense.aggregate({
         where: { organizationId: orgId, date: { gte: prevStart, lte: prevEnd }, status: { in: ["APPROVED", "PAID"] } },
-        select: { amount: true },
+        _sum: { amount: true },
       }),
       db.operation.findMany({
         where: { organizationId: orgId },
@@ -195,12 +190,10 @@ export class ExecutiveDashboardService {
       }),
     ]);
 
-    const revenue = invoices.reduce((sum, i) => sum + (i.paidAmount || i.total), 0);
-    const prevRevenue = prevInvoices.reduce((sum, i) => sum + (i.paidAmount || i.total), 0);
     const revenueGrowth = prevRevenue > 0 ? Math.round(((revenue - prevRevenue) / prevRevenue) * 100) : 0;
 
-    const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const prevTotalExpenses = prevExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const totalExpenses = expensesAgg._sum.amount || 0;
+    const prevTotalExpenses = prevExpensesAgg._sum.amount || 0;
     const expenseChange = prevTotalExpenses > 0 ? Math.round(((totalExpenses - prevTotalExpenses) / prevTotalExpenses) * 100) : 0;
 
     const netProfit = revenue - totalExpenses;

@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
     return successResponse({ summary }, 200);
   } catch (error: any) {
     console.error("POST /api/ai/summarize error:", error);
-    return errorResponse(error.message || "Failed to generate summary", "INTERNAL_ERROR", 500);
+    const status = error.message?.includes("Forbidden") ? 403 : 500;
+    return errorResponse(error.message || "Failed to generate summary", status === 403 ? "FORBIDDEN" : "INTERNAL_ERROR", status);
   }
 }

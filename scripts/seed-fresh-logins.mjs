@@ -7,14 +7,22 @@ const prisma = new PrismaClient({
 });
 
 // ─── Environment Isolation Check ──────────────────────────────────────────────
-if (process.env.NODE_ENV === "production") {
-  console.error("FATAL: Seed scripts with default test credentials must NEVER run in production!");
+if (
+  process.env.NODE_ENV === "production" ||
+  process.env.ALLOW_DESTRUCTIVE_DB_SCRIPT !== "YES_DELETE_NON_PROD"
+) {
+  console.error(
+    "FATAL: seed-fresh-logins.mjs deletes employees & users. Set NODE_ENV !== 'production' and ALLOW_DESTRUCTIVE_DB_SCRIPT=YES_DELETE_NON_PROD."
+  );
   process.exit(1);
 }
 
 // ─── Isolated Test-Only Seed Password ─────────────────────────────────────────
-// This is strictly used to seed local development/test fixtures and must never be used in production.
-const SEED_TEST_PASSWORD = process.env.TEST_SEED_PASSWORD || "TestAccount@2026!";
+const SEED_TEST_PASSWORD = process.env.TEST_SEED_PASSWORD;
+if (!SEED_TEST_PASSWORD || SEED_TEST_PASSWORD.length < 8) {
+  console.error("FATAL: Set TEST_SEED_PASSWORD (min 8 chars) before running seed-fresh-logins.mjs.");
+  process.exit(1);
+}
 
 // ─── Domain mapping ───────────────────────────────────────────────────────────
 // NFVS → @nfvs.in  |  NAREE → @nf.in

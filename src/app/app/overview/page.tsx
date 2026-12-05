@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { PageHeader } from "@/components/layout/page-header";
@@ -66,9 +67,11 @@ export default async function AppOverviewPage() {
                   : "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
               }`}
             >
-              <img
+              <Image
                 src={isVentureStudio ? "/logos/nfvs-logo.jpg" : "/logos/naree-logo.jpg"}
                 alt={companyName}
+                width={16}
+                height={16}
                 className="h-4 w-4 rounded-full object-contain bg-white p-0.5 border border-slate-300 dark:border-slate-700"
               />
               <span>{companyName}</span>

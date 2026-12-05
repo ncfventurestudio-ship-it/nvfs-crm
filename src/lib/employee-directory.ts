@@ -9,8 +9,8 @@ export interface RegisteredEmployee {
   email: string;
   designation: string;
   departmentName: string;
-  organizationId: "org_nfvs_studio" | "org_naree_foundation" | "org_nfvs_corp";
-  companyCode: "NFVS-STUDIO" | "NAREE" | "NFVS-CORP";
+  organizationId: string;
+  companyCode: string;
   companyName: string;
   designatedHrEmail: string;
   phone?: string;
@@ -224,8 +224,8 @@ export async function findRegisteredEmployee(rawInput: string): Promise<Register
     const dbEmp = await db.employee.findFirst({
       where: {
         OR: [
-          { email: { equals: normalized, mode: "insensitive" } },
-          { employeeNumber: { equals: upper, mode: "insensitive" } },
+          { email: { equals: normalized } },
+          { employeeNumber: { equals: upper } },
           { id: q },
         ],
       },
@@ -242,9 +242,9 @@ export async function findRegisteredEmployee(rawInput: string): Promise<Register
         dbEmp.organizationId === "org_naree_foundation" ||
         dbEmp.employeeNumber.startsWith("NF-");
 
-      const companyName = isCompanyB ? "Naree Foundation" : "Naree Foundation Venture Studio (NFVS)";
-      const companyCode = isCompanyB ? "NAREE" : "NFVS-STUDIO";
-      const orgId = isCompanyB ? "org_naree_foundation" : "org_nfvs_studio";
+      const companyName = dbEmp.organization?.name || (isCompanyB ? "Naree Foundation" : "Naree Foundation Venture Studio (NFVS)");
+      const companyCode = dbEmp.organization?.code || (isCompanyB ? "NAREE" : "NFVS-STUDIO");
+      const orgId = dbEmp.organization?.id || dbEmp.organizationId;
       const designatedHrEmail = isCompanyB
         ? (process.env.COMPANY_B_HR_EMAIL || "hr@naree.internal")
         : (process.env.COMPANY_A_HR_EMAIL || "hr@nfvs.in");
@@ -271,7 +271,7 @@ export async function findRegisteredEmployee(rawInput: string): Promise<Register
     const dbUser = await db.user.findFirst({
       where: {
         OR: [
-          { email: { equals: normalized, mode: "insensitive" } },
+          { email: { equals: normalized } },
           { id: q },
         ],
       },
@@ -292,9 +292,9 @@ export async function findRegisteredEmployee(rawInput: string): Promise<Register
         emp.organizationId === "org_naree_foundation" ||
         emp.employeeNumber.startsWith("NF-");
 
-      const companyName = isCompanyB ? "Naree Foundation" : "Naree Foundation Venture Studio (NFVS)";
-      const companyCode = isCompanyB ? "NAREE" : "NFVS-STUDIO";
-      const orgId = isCompanyB ? "org_naree_foundation" : "org_nfvs_studio";
+      const companyName = emp.organization?.name || (isCompanyB ? "Naree Foundation" : "Naree Foundation Venture Studio (NFVS)");
+      const companyCode = emp.organization?.code || (isCompanyB ? "NAREE" : "NFVS-STUDIO");
+      const orgId = emp.organization?.id || emp.organizationId;
       const designatedHrEmail = isCompanyB
         ? (process.env.COMPANY_B_HR_EMAIL || "hr@naree.internal")
         : (process.env.COMPANY_A_HR_EMAIL || "hr@nfvs.in");

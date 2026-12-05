@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
-import { getAuthorizedScope } from "@/lib/scope-guard";
+import { getAuthorizedScope, resolveAuthorizedOrgId } from "@/lib/scope-guard";
 
 export async function GET(req: NextRequest) {
   try {
@@ -10,20 +10,36 @@ export async function GET(req: NextRequest) {
     if (!user || !user.employee) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const { searchParams } = new URL(req.url);
     const scopeParam = searchParams.get("scope") || "SELF";
     const scopeFilter = await getAuthorizedScope(user, "hr.request");
 
     let whereClause: any = {
-      organizationId: user.employee.organizationId,
+      organizationId: orgId,
     };
 
-    if (scopeParam === "TEAM" && scopeFilter.subordinateIds) {
-      whereClause.employeeId = { in: scopeFilter.subordinateIds };
-    } else if (scopeParam === "DEPARTMENT" && scopeFilter.departmentId) {
+    const isOrgWide = ["GLOBAL", "COMPANY", "ORGANIZATION"].includes(scopeFilter.scope);
+    const isDeptOrWide = isOrgWide || scopeFilter.scope === "DEPARTMENT" || scopeFilter.scope === "BUSINESS_UNIT";
+
+    if (scopeParam === "ALL" && isOrgWide) {
+      // Authorized org-wide access (HR / Executives)
+    } else if (
+      scopeParam === "DEPARTMENT" &&
+      isDeptOrWide &&
+      scopeFilter.departmentId
+    ) {
       whereClause.departmentId = scopeFilter.departmentId;
-    } else if (scopeFilter.scope === "SELF") {
+    } else if (scopeParam === "TEAM" && scopeFilter.scope !== "SELF" && scopeFilter.subordinateIds) {
+      whereClause.employeeId = { in: [user.employee.id, ...scopeFilter.subordinateIds] };
+    } else if (isOrgWide) {
+      if (scopeParam === "SELF") whereClause.employeeId = user.employee.id;
+    } else if (scopeFilter.scope === "DEPARTMENT" && scopeFilter.departmentId) {
+      whereClause.departmentId = scopeFilter.departmentId;
+    } else if (scopeFilter.scope === "TEAM" && scopeFilter.subordinateIds) {
+      whereClause.employeeId = { in: [user.employee.id, ...scopeFilter.subordinateIds] };
+    } else {
       whereClause.employeeId = user.employee.id;
     }
 

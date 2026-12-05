@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
 import { OpportunityService } from "@/services/opportunity.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -7,6 +7,9 @@ export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, false)) {
+      return errorResponse("Forbidden: CRM access required", "FORBIDDEN", 403);
+    }
 
     const metrics = await OpportunityService.getPipelineMetrics(user);
     return successResponse(metrics);

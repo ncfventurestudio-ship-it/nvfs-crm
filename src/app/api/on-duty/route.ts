@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveAuthorizedOrgId, assertRecordInOrg } from "@/lib/scope-guard";
 import { db } from "@/lib/db";
 import { successResponse, errorResponse } from "@/lib/api-response";
 
@@ -9,10 +10,11 @@ export async function GET(req: NextRequest) {
     if (!user || !user.employee) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const duties = await db.onDutyAssignment.findMany({
       where: {
-        organizationId: user.employee.organizationId,
+        organizationId: orgId,
         employeeId: user.employee.id,
       },
       orderBy: { date: "desc" },
@@ -34,6 +36,7 @@ export async function POST(req: NextRequest) {
     if (!user || !user.employee) {
       return errorResponse("Unauthenticated", "UNAUTHORIZED", 401);
     }
+    const orgId = resolveAuthorizedOrgId(user);
 
     const body = await req.json();
     const { clientId, clientName, location, date, purpose } = body;
@@ -42,14 +45,18 @@ export async function POST(req: NextRequest) {
       return errorResponse("Location, date, and purpose are required", "VALIDATION_ERROR", 400);
     }
 
+    if (clientId) {
+      await assertRecordInOrg(db.client, clientId, orgId, "Client");
+    }
+
     const count = await db.onDutyAssignment.count({
-      where: { organizationId: user.employee.organizationId },
+      where: { organizationId: orgId },
     });
     const assignmentNumber = `OD-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
 
     const newDuty = await db.onDutyAssignment.create({
       data: {
-        organizationId: user.employee.organizationId,
+        organizationId: orgId,
         assignmentNumber,
         employeeId: user.employee.id,
         clientId: clientId || null,

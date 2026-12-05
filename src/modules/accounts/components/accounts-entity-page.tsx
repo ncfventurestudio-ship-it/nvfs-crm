@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo, useDeferredValue } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -65,18 +65,24 @@ export function AccountsEntityPage({
   emptySubtitle = "Get started by recording your first transaction.",
 }: AccountsEntityPageProps) {
   const [searchTerm, setSearchTerm] = useState("");
+  const deferredSearch = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const filteredData = initialData.filter((item) => {
-    const matchesSearch = Object.values(item).some((val) =>
-      String(val || "").toLowerCase().includes(searchTerm.toLowerCase())
-    );
-    const matchesStatus =
-      statusFilter === "ALL" ||
-      !item.status ||
-      String(item.status).toUpperCase() === statusFilter.toUpperCase();
-    return matchesSearch && matchesStatus;
-  });
+  const filteredData = useMemo(() => {
+    const needle = deferredSearch.toLowerCase();
+    return initialData.filter((item) => {
+      const matchesSearch =
+        !needle ||
+        Object.values(item).some((val) =>
+          String(val || "").toLowerCase().includes(needle)
+        );
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        !item.status ||
+        String(item.status).toUpperCase() === statusFilter.toUpperCase();
+      return matchesSearch && matchesStatus;
+    });
+  }, [initialData, deferredSearch, statusFilter]);
 
   const getStatusBadge = (status: string) => {
     const s = String(status || "").toUpperCase();

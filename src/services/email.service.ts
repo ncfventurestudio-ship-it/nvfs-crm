@@ -336,13 +336,13 @@ ${companyName} HR & Operations Team
     const transporter = this.getTransporter();
 
     if (!transporter) {
-      // Graceful fallback when SMTP is not configured in .env
+      // Graceful fallback when SMTP is not configured in .env (never log plaintext passwords)
       console.log("\n================================================================================");
       console.log("📨 [SIMULATED EMAIL DISPATCH] (SMTP credentials not configured in .env)");
       console.log(`TO:       ${employeeEmail} (${employeeName})`);
       console.log(`SUBJECT:  ${subject}`);
       console.log(`USERNAME: ${employeeEmail}`);
-      console.log(`PASSWORD: ${password}`);
+      console.log("PASSWORD: [REDACTED]");
       console.log(`PORTAL:   ${loginUrl}`);
       console.log("================================================================================\n");
 
@@ -678,11 +678,13 @@ Select the employee, set a new password, and dispatch their credentials. The emp
     }
 
     try {
-      // Determine real SMTP recipient: if hrEmail has an internal test domain (.internal), route via SMTP_USER with designated label
+      // Determine real SMTP recipient: if hrEmail has an internal test domain (.internal), route via configured SMTP_USER / SMTP_FROM_EMAIL
       const isInternalAddress = hrEmail.endsWith(".internal") || !hrEmail.includes("@");
-      const primaryRecipient = isInternalAddress
-        ? (process.env.SMTP_USER || "ncfventurestudio@gmail.com")
-        : hrEmail;
+      const fallbackRecipient = process.env.SMTP_USER || process.env.SMTP_FROM_EMAIL;
+      const primaryRecipient = isInternalAddress ? fallbackRecipient : hrEmail;
+      if (!primaryRecipient) {
+        return { success: false, error: "No valid HR SMTP recipient configured" };
+      }
 
       const info = await transporter.sendMail({
         from: `"${fromName}" <${fromEmail}>`,
@@ -908,7 +910,7 @@ Identity Governance & Enterprise Workforce Systems
       console.log("📨 [SIMULATED PASSWORD RESET EMAIL TO EMPLOYEE]");
       console.log(`TO:       ${employeeEmail}`);
       console.log(`SUBJECT:  ${subject}`);
-      console.log(`PASSWORD: ${newPassword}`);
+      console.log("PASSWORD: [REDACTED]");
       console.log(`PORTAL:   ${loginUrl}`);
       console.log("================================================================================\n");
       return { success: true, simulated: true, messageId: `simulated-${Date.now()}` };

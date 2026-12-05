@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isCrmAuthorized } from "@/lib/auth";
 import { CrmProposalService } from "@/services/crm-proposal.service";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -41,6 +41,9 @@ export async function GET(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, false)) {
+      return errorResponse("Forbidden: CRM access required", "FORBIDDEN", 403);
+    }
 
     const proposals = await CrmProposalService.getProposals(user, { clientId: id });
     return successResponse(proposals);
@@ -58,6 +61,9 @@ export async function POST(
     const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json();
     const parse = createProposalSchema.safeParse(body);
@@ -86,8 +92,12 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id } = await context.params;
     const user = await getCurrentUser();
     if (!user || !user.employee) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+    if (!isCrmAuthorized(user, true)) {
+      return errorResponse("Forbidden: CRM write permission required", "FORBIDDEN", 403);
+    }
 
     const body = await req.json();
     const parse = updateStatusSchema.safeParse(body);
@@ -99,7 +109,8 @@ export async function PATCH(
       parse.data.activityId,
       user,
       parse.data.status,
-      parse.data.notes
+      parse.data.notes,
+      id
     );
 
     return successResponse(updated);

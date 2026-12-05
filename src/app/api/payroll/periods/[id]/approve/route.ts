@@ -22,13 +22,15 @@ export async function POST(
     let notes: string | undefined = undefined;
     try {
       const body = await req.json();
-      notes = body.notes;
+      notes = typeof body?.notes === "string" ? body.notes : undefined;
     } catch {}
 
-    const result = await PayrollService.approvePeriod(id, user.employee.id, notes);
+    const actorOrgId = user.activeCompany?.id || user.employee.organizationId;
+    const result = await PayrollService.approvePeriod(id, user.employee.id, notes, actorOrgId, user.roleCode === "SUPER_ADMIN");
     return successResponse(result);
   } catch (error: any) {
     console.error("[Payroll Approve Error]:", error);
-    return errorResponse(error.message || "Failed to approve payroll", "BAD_REQUEST", 400);
+    const status = error.message?.includes("Access Denied") ? 403 : 400;
+    return errorResponse(error.message || "Failed to approve payroll", status === 403 ? "FORBIDDEN" : "BAD_REQUEST", status);
   }
 }
