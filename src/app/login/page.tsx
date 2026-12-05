@@ -40,23 +40,17 @@ export default function LoginPage() {
   // Forgot Password Modal State
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [forgotId, setForgotId] = useState("");
-  const [forgotNote, setForgotNote] = useState("");
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSuccessData, setForgotSuccessData] = useState<{
-    requestNumber: string;
-    employeeName: string;
-    employeeNumber: string;
-    employeeEmail?: string | null;
-    companyName?: string;
-    designatedHrEmail?: string;
     message: string;
   } | null>(null);
 
   const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!forgotId.trim()) {
-      setForgotError("Please enter your Employee ID or corporate email address.");
+    const trimmedEmail = forgotId.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setForgotError("Please enter your valid registered employee email address.");
       return;
     }
 
@@ -68,14 +62,13 @@ export default function LoginPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          identifier: forgotId.trim(),
-          note: forgotNote.trim() || undefined,
+          email: trimmedEmail,
         }),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || json.message || "Failed to submit password recovery request.");
+        throw new Error(json.error?.message || json.message || "Failed to send password reset link.");
       }
 
       setForgotSuccessData(json.data);
@@ -314,7 +307,6 @@ export default function LoginPage() {
                     type="button"
                     onClick={() => {
                       setForgotId(email);
-                      setForgotNote("");
                       setForgotError(null);
                       setForgotSuccessData(null);
                       setIsForgotPasswordOpen(true);
@@ -477,13 +469,13 @@ export default function LoginPage() {
               /* Request Form View */
               <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Enter your registered Employee ID or corporate email address. A secure, single-use password reset link will be sent directly to your registered email inbox.
+                  Enter your registered employee email address. The system will verify that your email exists on a valid employee record in the CRM and send a single-use password reset link directly to your inbox.
                 </p>
 
-                {/* ID Input */}
+                {/* Email Input */}
                 <div className="space-y-1.5">
                   <label htmlFor="forgot-id" className="block text-xs font-medium text-slate-300">
-                    Employee ID or Registered Corporate Email <span className="text-rose-400">*</span>
+                    Registered Employee Email <span className="text-rose-400">*</span>
                   </label>
                   <div className="relative">
                     <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
@@ -491,33 +483,18 @@ export default function LoginPage() {
                     </div>
                     <input
                       id="forgot-id"
-                      type="text"
+                      type="email"
                       value={forgotId}
                       onChange={(e) => setForgotId(e.target.value)}
-                      placeholder="e.g. NFVS-ENG-042, NF-FIELD-108, or your corporate email"
+                      placeholder="e.g. employee@company.com"
                       className="flex h-10 w-full rounded-xl border border-[#1e3258] bg-[#070b16] pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                       required
                       autoFocus
                     />
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Must match an active employee profile in the CRM database or corporate directory.
+                    Only emails registered under a valid active employee in the CRM will receive a reset link.
                   </p>
-                </div>
-
-                {/* Note / Reason Input */}
-                <div className="space-y-1.5">
-                  <label htmlFor="forgot-note" className="block text-xs font-medium text-slate-300">
-                    Reason / Additional Note <span className="text-slate-500">(Optional)</span>
-                  </label>
-                  <input
-                    id="forgot-note"
-                    type="text"
-                    value={forgotNote}
-                    onChange={(e) => setForgotNote(e.target.value)}
-                    placeholder="e.g. Forgot password, device change, account locked"
-                    className="flex h-9 w-full rounded-xl border border-[#1e3258] bg-[#070b16] px-3 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
                 </div>
 
                 {/* Warning / Error Banner */}
