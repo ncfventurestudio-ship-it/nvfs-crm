@@ -9,12 +9,18 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from");
-  const loginUrl = new URL("/login", req.url);
-  if (from && from.startsWith("/app/") && !from.startsWith("//")) {
-    loginUrl.searchParams.set("from", from);
-  }
+  const location =
+    from && from.startsWith("/app/") && !from.startsWith("//")
+      ? `/login?from=${encodeURIComponent(from)}`
+      : "/login";
 
-  const res = NextResponse.redirect(loginUrl, { status: 302 });
+  const res = new NextResponse(null, {
+    status: 302,
+    headers: {
+      Location: location,
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+    },
+  });
   const expiredOpts = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

@@ -66,9 +66,13 @@ export async function middleware(request: NextRequest) {
   // 3. Protected routes: /app and everything under /app/*
   if (pathname.startsWith("/app")) {
     if (!isAuthenticated) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("from", pathname);
-      return applySecurityHeaders(NextResponse.redirect(loginUrl));
+      const location = `/login?from=${encodeURIComponent(pathname)}`;
+      return applySecurityHeaders(
+        new NextResponse(null, {
+          status: 307,
+          headers: { Location: location },
+        })
+      );
     }
   }
 

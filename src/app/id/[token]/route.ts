@@ -51,10 +51,11 @@ export async function GET(
     void IdCardDriveService.recordScan(record.id);
 
     // Redirect directly to the original uploaded image / PDF posted on the CRM
-    const targetUrl = new URL(`/api/id-cards/public/${encodeURIComponent(cleanToken)}`, req.url);
-    return NextResponse.redirect(targetUrl, {
+    // Use a relative Location header so reverse proxies (e.g. Hostinger 0.0.0.0:3000) preserve the public domain
+    return new NextResponse(null, {
       status: 302,
       headers: {
+        Location: `/api/id-cards/public/${encodeURIComponent(cleanToken)}`,
         "Cache-Control": "no-store, no-cache, must-revalidate",
       },
     });
