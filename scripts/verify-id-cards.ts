@@ -126,14 +126,20 @@ async function runTests() {
   (db.idCardFile as any).update = async () => ({});
 
   try {
-    const scanReq = new NextRequest("https://ncfvs.in/id/tok_valid_test_12");
+    const scanReq = new NextRequest("http://0.0.0.0:3000/id/tok_valid_test_12", {
+      headers: {
+        host: "ncfvs.in",
+        "x-forwarded-host": "ncfvs.in",
+        "x-forwarded-proto": "https",
+      },
+    });
     const scanRes = await publicRedirectGet(scanReq, {
       params: Promise.resolve({ token: "tok_valid_test_12" }),
     });
     const redirectLocation = scanRes.headers.get("location") || "";
     assert(
-      scanRes.status === 302 && redirectLocation.endsWith("/api/id-cards/public/tok_valid_test_12"),
-      "Test 5: Scanning /id/<token> returns 302 redirect to /api/id-cards/public/<token>",
+      scanRes.status === 302 && redirectLocation === "https://ncfvs.in/api/id-cards/public/tok_valid_test_12",
+      "Test 5: Scanning /id/<token> behind 0.0.0.0:3000 proxy returns 302 redirect to https://ncfvs.in/api/id-cards/public/<token>",
       `status=${scanRes.status}, location=${redirectLocation}`
     );
 

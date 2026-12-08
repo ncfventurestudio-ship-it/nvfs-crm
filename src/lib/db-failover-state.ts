@@ -30,7 +30,15 @@ export interface DbResilienceState {
 export const SYNC_INTERVAL_HOURS = 4;
 export const SYNC_INTERVAL_MS = SYNC_INTERVAL_HOURS * 60 * 60 * 1000;
 
-const STATE_FILE_PATH = path.resolve(process.cwd(), "storage", ".db-failover-state.json");
+const isNodeRuntime =
+  typeof process !== "undefined" &&
+  process.env.NEXT_RUNTIME !== "edge" &&
+  typeof process.cwd === "function";
+
+function getStateFilePath(): string | null {
+  if (!isNodeRuntime) return null;
+  return path.resolve(process.cwd(), "storage", ".db-failover-state.json");
+}
 
 const DEFAULT_STATE: DbResilienceState = {
   activePrimary: "mysql",
@@ -66,8 +74,9 @@ export function readDbResilienceState(): DbResilienceState {
   }
 
   try {
-    if (fs.existsSync(STATE_FILE_PATH)) {
-      const raw = fs.readFileSync(STATE_FILE_PATH, "utf8");
+    const statePath = getStateFilePath();
+    if (statePath && fs.existsSync(statePath)) {
+      const raw = fs.readFileSync(statePath, "utf8");
       const parsed = JSON.parse(raw) as Partial<DbResilienceState>;
       const merged: DbResilienceState = {
         ...DEFAULT_STATE,
@@ -99,8 +108,11 @@ export function writeDbResilienceState(updater: (prev: DbResilienceState) => DbR
   globalForState.__dbResilienceState = next;
 
   try {
-    fs.mkdirSync(path.dirname(STATE_FILE_PATH), { recursive: true });
-    fs.writeFileSync(STATE_FILE_PATH, JSON.stringify(next, null, 2), "utf8");
+    const statePath = getStateFilePath();
+    if (statePath) {
+      fs.mkdirSync(path.dirname(statePath), { recursive: true });
+      fs.writeFileSync(statePath, JSON.stringify(next, null, 2), "utf8");
+    }
   } catch {
     // Non-fatal if filesystem is read-only (e.g. serverless build/edge)
   }

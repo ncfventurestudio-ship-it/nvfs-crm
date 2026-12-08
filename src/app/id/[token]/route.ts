@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
+import { buildPublicRedirectUrl } from "@/lib/app-url";
 
 export const dynamic = "force-dynamic";
 
@@ -51,11 +52,10 @@ export async function GET(
     void IdCardDriveService.recordScan(record.id);
 
     // Redirect directly to the original uploaded image / PDF posted on the CRM
-    // Use a relative Location header so reverse proxies (e.g. Hostinger 0.0.0.0:3000) preserve the public domain
-    return new NextResponse(null, {
+    const targetUrl = buildPublicRedirectUrl(req, `/api/id-cards/public/${encodeURIComponent(cleanToken)}`);
+    return NextResponse.redirect(targetUrl, {
       status: 302,
       headers: {
-        Location: `/api/id-cards/public/${encodeURIComponent(cleanToken)}`,
         "Cache-Control": "no-store, no-cache, must-revalidate",
       },
     });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SessionManager } from "@/lib/session-manager";
+import { verifyEdgeSessionToken } from "@/lib/edge-session";
+import { buildPublicRedirectUrl } from "@/lib/app-url";
 
 function applySecurityHeaders(res: NextResponse): NextResponse {
   res.headers.set("X-Content-Type-Options", "nosniff");
@@ -57,7 +58,7 @@ export async function middleware(request: NextRequest) {
   let isAuthenticated = false;
 
   if (sessionToken && sessionToken.startsWith("sess_")) {
-    const session = SessionManager.verifyEdgeToken(sessionToken);
+    const session = verifyEdgeSessionToken(sessionToken);
     if (session && session.userId && session.expiresAt > Date.now()) {
       isAuthenticated = true;
     }
@@ -66,13 +67,8 @@ export async function middleware(request: NextRequest) {
   // 3. Protected routes: /app and everything under /app/*
   if (pathname.startsWith("/app")) {
     if (!isAuthenticated) {
-      const location = `/login?from=${encodeURIComponent(pathname)}`;
-      return applySecurityHeaders(
-        new NextResponse(null, {
-          status: 307,
-          headers: { Location: location },
-        })
-      );
+      const loginUrl = buildPublicRedirectUrl(request, `/login?from=${encodeURIComponent(pathname)}`);
+      return applySecurityHeaders(NextResponse.redirect(loginUrl));
     }
   }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ACTIVE_COMPANY_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { buildPublicRedirectUrl } from "@/lib/app-url";
 
 export const dynamic = "force-dynamic";
 
@@ -9,18 +10,13 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from");
-  const location =
+  const targetPath =
     from && from.startsWith("/app/") && !from.startsWith("//")
       ? `/login?from=${encodeURIComponent(from)}`
       : "/login";
 
-  const res = new NextResponse(null, {
-    status: 302,
-    headers: {
-      Location: location,
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-    },
-  });
+  const res = NextResponse.redirect(buildPublicRedirectUrl(req, targetPath), { status: 302 });
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
   const expiredOpts = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

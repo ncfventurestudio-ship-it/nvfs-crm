@@ -32,3 +32,29 @@ export function resolvePublicAppUrl(req?: NextRequest | null): string {
 
   return DEFAULT_PRODUCTION_URL;
 }
+
+/**
+ * Builds an absolute redirect URL from a NextRequest using forwarded/host headers
+ * so reverse proxies (such as Hostinger binding 0.0.0.0:3000) never leak 0.0.0.0
+ * and Edge Runtime NextResponse.redirect() always receives a valid absolute URL.
+ */
+export function buildPublicRedirectUrl(req: NextRequest, targetPath: string): URL {
+  const rawHost =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    req.headers.get("host")?.trim() ||
+    "";
+  const isBindAll = !rawHost || rawHost.startsWith("0.0.0.0");
+
+  if (!isBindAll && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
+    const protoHeader = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const proto =
+      protoHeader === "http" || protoHeader === "https"
+        ? protoHeader
+        : rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1")
+          ? "http"
+          : "https";
+    return new URL(targetPath, `${proto}://${rawHost}`);
+  }
+
+  return new URL(targetPath, req.url);
+}
