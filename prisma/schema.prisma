@@ -3623,6 +3623,7 @@ model IdCardFile {
   notes               String?       @db.LongText
   fileName            String        @db.LongText
   storagePath         String        @db.LongText
+  fileData            String?       @db.LongText
   mimeType            String        @db.VarChar(191)
   fileExtension       String        @db.VarChar(32)
   fileKind            String        @db.VarChar(16) // IMAGE or PDF

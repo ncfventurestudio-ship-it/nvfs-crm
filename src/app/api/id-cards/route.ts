@@ -171,8 +171,13 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      await fs.writeFile(targetPath, validation.processedBuffer);
+      try {
+        await fs.writeFile(targetPath, validation.processedBuffer);
+      } catch {
+        // Best-effort disk cache; authoritative bytes are stored permanently in DB fileData
+      }
       const storagePath = `storage/id-cards/${safeOrgDir}/${uniqueFileName}`;
+      const fileData = validation.processedBuffer.toString("base64");
 
       const fallbackTitle = path.basename(originalName, path.extname(originalName)).replace(/[_-]+/g, " ").trim() || originalName;
       const title = rawFiles.length === 1 && customTitle ? customTitle : fallbackTitle;
@@ -190,6 +195,7 @@ export async function POST(req: NextRequest) {
           notes: rawFiles.length === 1 ? notes : null,
           fileName: originalName,
           storagePath,
+          fileData,
           mimeType: validation.safeMime,
           fileExtension: validation.ext,
           fileKind: validation.kind,

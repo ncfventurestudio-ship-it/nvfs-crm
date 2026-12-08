@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveSafeIdCardPath } from "@/lib/id-card-storage";
+import { resolveIdCardFileBuffer } from "@/lib/id-card-storage";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
-import fs from "fs/promises";
 import path from "path";
 
 export const dynamic = "force-dynamic";
@@ -32,12 +31,13 @@ export async function GET(
       });
     }
 
-    const safeFilePath = resolveSafeIdCardPath(record.storagePath, record.organizationId);
-    if (!safeFilePath) {
-      return new NextResponse("Invalid storage path", { status: 400 });
+    const fileBuffer = await resolveIdCardFileBuffer(record);
+    if (!fileBuffer) {
+      return new NextResponse("Original ID card file content not found. Please re-upload this card in the CRM.", {
+        status: 404,
+      });
     }
 
-    const fileBuffer = await fs.readFile(safeFilePath);
     const isDownload = req.nextUrl.searchParams.get("download") === "1";
     const dispositionType = isDownload ? "attachment" : "inline";
     const safeFileName = encodeURIComponent(path.basename(record.fileName || `id-card${record.fileExtension}`));
@@ -54,11 +54,8 @@ export async function GET(
       headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
     }
 
-    return new NextResponse(fileBuffer, { status: 200, headers });
+    return new NextResponse(new Uint8Array(fileBuffer), { status: 200, headers });
   } catch (error: unknown) {
-    if ((error as { code?: string })?.code === "ENOENT") {
-      return new NextResponse("Original ID card file not found on disk", { status: 404 });
-    }
     console.error("[Public ID Card File GET Error]:", error);
     return new NextResponse("Failed to load ID card image", { status: 500 });
   }

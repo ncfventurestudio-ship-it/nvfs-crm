@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import fs from "fs/promises";
 import path from "path";
 import { sanitizeSegment } from "@/lib/file-security";
 
@@ -360,4 +361,41 @@ export function resolveSafeIdCardPath(storagePath: string, organizationId: strin
     return null;
   }
   return candidate;
+}
+
+/**
+ * Resolves the exact binary bytes for an ID card file.
+ * Reads from disk cache first; if Hostinger/container disk was wiped on redeploy,
+ * automatically restores from persistent DB `fileData` (base64) and warms disk cache.
+ */
+export async function resolveIdCardFileBuffer(record: {
+  storagePath: string;
+  organizationId: string;
+  fileData?: string | null;
+}): Promise<Buffer | null> {
+  const safePath = resolveSafeIdCardPath(record.storagePath, record.organizationId);
+  if (safePath) {
+    try {
+      return await fs.readFile(safePath);
+    } catch {
+      // Disk file missing (e.g. ephemeral container redeploy); fall back to DB fileData
+    }
+  }
+
+  if (record.fileData && record.fileData.length > 0) {
+    const buffer = Buffer.from(record.fileData, "base64");
+    if (buffer.length > 0) {
+      if (safePath) {
+        try {
+          await fs.mkdir(path.dirname(safePath), { recursive: true });
+          await fs.writeFile(safePath, buffer);
+        } catch {
+          // Best-effort disk cache rehydration
+        }
+      }
+      return buffer;
+    }
+  }
+
+  return null;
 }

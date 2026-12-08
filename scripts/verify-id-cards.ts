@@ -113,6 +113,7 @@ async function runTests() {
         title: "Test ID Card",
         fileName: "employee_id.png",
         storagePath: `storage/id-cards/${orgId}/${tempFileName}`,
+        fileData: samplePngBytes.toString("base64"),
         mimeType: "image/png",
         fileExtension: ".png",
         fileKind: "IMAGE",
@@ -159,6 +160,21 @@ async function runTests() {
     assert(
       pausedRes.status === 410 && missingRes.status === 404,
       "Test 7: Paused barcode link returns 410 Gone and unknown token returns 404"
+    );
+
+    // 6. Simulate container redeploy wiping disk cache -> public route must still serve from DB fileData and rehydrate disk
+    mockEnabled = true;
+    await fs.unlink(tempDiskPath).catch(() => {});
+    const afterWipeRes = await publicFileGet(fileReq, {
+      params: Promise.resolve({ token: "tok_valid_test_12" }),
+    });
+    const afterWipeBuf = Buffer.from(await afterWipeRes.arrayBuffer());
+    const rehydratedOnDisk = await fs.readFile(tempDiskPath).catch(() => null);
+    assert(
+      afterWipeRes.status === 200 &&
+        afterWipeBuf.equals(samplePngBytes) &&
+        Boolean(rehydratedOnDisk && rehydratedOnDisk.equals(samplePngBytes)),
+      "Test 8: Serves exact original image from persistent DB fileData even after container disk wipe"
     );
   } finally {
     (db.idCardFile as any).findUnique = origFindUnique;

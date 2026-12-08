@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveAuthorizedOrgId } from "@/lib/scope-guard";
-import { resolveSafeIdCardPath } from "@/lib/id-card-storage";
+import { resolveIdCardFileBuffer } from "@/lib/id-card-storage";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
-import fs from "fs/promises";
 import path from "path";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
@@ -19,17 +20,16 @@ export async function GET(
     const orgId = resolveAuthorizedOrgId(user, req.nextUrl.searchParams.get("organizationId"));
     const { id } = await params;
 
-    const record = await IdCardDriveService.getFileById(orgId, id);
+    const record = await IdCardDriveService.getFileContentById(orgId, id);
     if (!record) {
       return new NextResponse("ID Card not found", { status: 404 });
     }
 
-    const safeFilePath = resolveSafeIdCardPath(record.storagePath, record.organizationId);
-    if (!safeFilePath) {
-      return new NextResponse("Invalid storage path", { status: 400 });
+    const fileBuffer = await resolveIdCardFileBuffer(record);
+    if (!fileBuffer) {
+      return new NextResponse("ID Card file content not found. Please re-upload this card.", { status: 404 });
     }
 
-    const fileBuffer = await fs.readFile(safeFilePath);
     const isDownload = req.nextUrl.searchParams.get("download") === "1";
     const dispositionType = isDownload ? "attachment" : "inline";
     const safeFileName = encodeURIComponent(path.basename(record.fileName || `id-card${record.fileExtension}`));
@@ -46,11 +46,8 @@ export async function GET(
       headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
     }
 
-    return new NextResponse(fileBuffer, { status: 200, headers });
+    return new NextResponse(new Uint8Array(fileBuffer), { status: 200, headers });
   } catch (error: unknown) {
-    if ((error as { code?: string })?.code === "ENOENT") {
-      return new NextResponse("ID Card file not found on disk", { status: 404 });
-    }
     console.error("[ID Card File GET Error]:", error);
     return new NextResponse("Failed to serve ID card file", { status: 500 });
   }

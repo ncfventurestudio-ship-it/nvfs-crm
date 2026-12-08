@@ -11,9 +11,12 @@ function isMissingTableError(err: unknown): boolean {
   const msg = String(e?.message || "");
   return (
     code === "P2021" ||
+    code === "P2022" ||
     msg.includes("does not exist") ||
     msg.includes("doesn't exist") ||
-    msg.includes("1146")
+    msg.includes("Unknown column") ||
+    msg.includes("1146") ||
+    msg.includes("1054")
   );
 }
 
@@ -51,6 +54,7 @@ export async function ensureIdCardDriveTables(): Promise<void> {
         "notes" TEXT NULL,
         "fileName" TEXT NOT NULL,
         "storagePath" TEXT NOT NULL,
+        "fileData" TEXT NULL,
         "mimeType" VARCHAR(191) NOT NULL,
         "fileExtension" VARCHAR(32) NOT NULL,
         "fileKind" VARCHAR(16) NOT NULL,
@@ -66,6 +70,7 @@ export async function ensureIdCardDriveTables(): Promise<void> {
         PRIMARY KEY ("id")
       );
     `);
+    await db.$executeRawUnsafe(`ALTER TABLE "IdCardFile" ADD COLUMN IF NOT EXISTS "fileData" TEXT NULL;`).catch(() => {});
     await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "IdCardFile_shareToken_key" ON "IdCardFile" ("shareToken");`);
     await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_organizationId_idx" ON "IdCardFile" ("organizationId");`);
     await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_folderId_idx" ON "IdCardFile" ("folderId");`);
@@ -107,6 +112,7 @@ export async function ensureIdCardDriveTables(): Promise<void> {
       \`notes\` LONGTEXT NULL,
       \`fileName\` LONGTEXT NOT NULL,
       \`storagePath\` LONGTEXT NOT NULL,
+      \`fileData\` LONGTEXT NULL,
       \`mimeType\` VARCHAR(191) NOT NULL,
       \`fileExtension\` VARCHAR(32) NOT NULL,
       \`fileKind\` VARCHAR(16) NOT NULL,
@@ -125,9 +131,11 @@ export async function ensureIdCardDriveTables(): Promise<void> {
       INDEX \`IdCardFile_folderId_idx\` (\`folderId\`),
       INDEX \`IdCardFile_employeeId_idx\` (\`employeeId\`),
       INDEX \`IdCardFile_shareToken_idx\` (\`shareToken\`),
-      INDEX \`IdCardFile_organizationId_createdAt_idx\` (\`organizationId\`, \`createdAt\`)
+    INDEX \`IdCardFile_organizationId_createdAt_idx\` (\`organizationId\`, \`createdAt\`)
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
   `);
+
+  await db.$executeRawUnsafe(`ALTER TABLE \`IdCardFile\` ADD COLUMN IF NOT EXISTS \`fileData\` LONGTEXT NULL;`).catch(() => {});
 
   tablesEnsured = true;
 }
@@ -173,6 +181,45 @@ export interface ListDriveOptions {
   sort?: "newest" | "oldest" | "name" | "scans" | "size";
 }
 
+const METADATA_SELECT = {
+  id: true,
+  organizationId: true,
+  folderId: true,
+  employeeId: true,
+  shareToken: true,
+  title: true,
+  holderName: true,
+  cardNumber: true,
+  department: true,
+  notes: true,
+  fileName: true,
+  storagePath: true,
+  mimeType: true,
+  fileExtension: true,
+  fileKind: true,
+  fileSize: true,
+  isPublicLinkEnabled: true,
+  scanCount: true,
+  lastScannedAt: true,
+  isStarred: true,
+  uploadedById: true,
+  uploadedByName: true,
+  createdAt: true,
+  updatedAt: true,
+  employee: {
+    select: {
+      id: true,
+      employeeNumber: true,
+      firstName: true,
+      lastName: true,
+      designation: true,
+    },
+  },
+  folder: {
+    select: { id: true, name: true, color: true },
+  },
+} as const;
+
 export class IdCardDriveService {
   static async listDrive(organizationId: string, options: ListDriveOptions = {}) {
     return withAutoTables(async () => {
@@ -190,20 +237,7 @@ export class IdCardDriveService {
 
       const allFiles = await db.idCardFile.findMany({
         where: { organizationId },
-        include: {
-          employee: {
-            select: {
-              id: true,
-              employeeNumber: true,
-              firstName: true,
-              lastName: true,
-              designation: true,
-            },
-          },
-          folder: {
-            select: { id: true, name: true, color: true },
-          },
-        },
+        select: METADATA_SELECT,
         orderBy: { createdAt: "desc" },
       });
 
@@ -388,6 +422,7 @@ export class IdCardDriveService {
       notes?: string | null;
       fileName: string;
       storagePath: string;
+      fileData: string;
       mimeType: string;
       fileExtension: string;
       fileKind: "IMAGE" | "PDF";
@@ -426,6 +461,7 @@ export class IdCardDriveService {
           notes: data.notes?.trim() || null,
           fileName: data.fileName,
           storagePath: data.storagePath,
+          fileData: data.fileData,
           mimeType: data.mimeType,
           fileExtension: data.fileExtension,
           fileKind: data.fileKind,
@@ -434,20 +470,7 @@ export class IdCardDriveService {
           uploadedById: actor.id,
           uploadedByName: actor.name,
         },
-        include: {
-          employee: {
-            select: {
-              id: true,
-              employeeNumber: true,
-              firstName: true,
-              lastName: true,
-              designation: true,
-            },
-          },
-          folder: {
-            select: { id: true, name: true, color: true },
-          },
-        },
+        select: METADATA_SELECT,
       });
     });
   }
@@ -456,19 +479,62 @@ export class IdCardDriveService {
     return withAutoTables(async () => {
       return db.idCardFile.findFirst({
         where: { id: fileId, organizationId },
-        include: {
-          employee: {
-            select: {
-              id: true,
-              employeeNumber: true,
-              firstName: true,
-              lastName: true,
-              designation: true,
-            },
-          },
-          folder: { select: { id: true, name: true, color: true } },
+        select: METADATA_SELECT,
+      });
+    });
+  }
+
+  static async getFileContentById(organizationId: string, fileId: string) {
+    return withAutoTables(async () => {
+      return db.idCardFile.findFirst({
+        where: { id: fileId, organizationId },
+        select: {
+          id: true,
+          organizationId: true,
+          fileName: true,
+          storagePath: true,
+          fileData: true,
+          mimeType: true,
+          fileExtension: true,
         },
       });
+    });
+  }
+
+  static async replaceFileContent(
+    organizationId: string,
+    fileId: string,
+    data: {
+      fileName: string;
+      storagePath: string;
+      fileData: string;
+      mimeType: string;
+      fileExtension: string;
+      fileKind: "IMAGE" | "PDF";
+      fileSize: number;
+    }
+  ) {
+    return withAutoTables(async () => {
+      const existing = await db.idCardFile.findFirst({
+        where: { id: fileId, organizationId },
+        select: { id: true, storagePath: true },
+      });
+      if (!existing) throw new Error("ID card file not found");
+
+      const updated = await db.idCardFile.update({
+        where: { id: fileId },
+        data: {
+          fileName: data.fileName,
+          storagePath: data.storagePath,
+          fileData: data.fileData,
+          mimeType: data.mimeType,
+          fileExtension: data.fileExtension,
+          fileKind: data.fileKind,
+          fileSize: data.fileSize,
+        },
+        select: METADATA_SELECT,
+      });
+      return { updated, previousStoragePath: existing.storagePath };
     });
   }
 
@@ -524,18 +590,7 @@ export class IdCardDriveService {
           ...(data.isPublicLinkEnabled !== undefined ? { isPublicLinkEnabled: data.isPublicLinkEnabled } : {}),
           ...(data.regenerateToken ? { shareToken: generateShareToken() } : {}),
         },
-        include: {
-          employee: {
-            select: {
-              id: true,
-              employeeNumber: true,
-              firstName: true,
-              lastName: true,
-              designation: true,
-            },
-          },
-          folder: { select: { id: true, name: true, color: true } },
-        },
+        select: METADATA_SELECT,
       });
     });
   }
@@ -544,6 +599,7 @@ export class IdCardDriveService {
     return withAutoTables(async () => {
       const existing = await db.idCardFile.findFirst({
         where: { id: fileId, organizationId },
+        select: { id: true, title: true, fileName: true, storagePath: true },
       });
       if (!existing) throw new Error("ID card file not found");
 
@@ -564,6 +620,7 @@ export class IdCardDriveService {
           title: true,
           fileName: true,
           storagePath: true,
+          fileData: true,
           mimeType: true,
           fileExtension: true,
           fileKind: true,

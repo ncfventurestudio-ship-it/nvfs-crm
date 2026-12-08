@@ -99,7 +99,9 @@ function ThumbnailPreview({
   file: IdCardFileRecord;
   className?: string;
 }) {
-  const [imgError, setImgError] = useState(false);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const versionKey = `${file.id}:${file.updatedAt}`;
+  const imgError = failedKey === versionKey;
 
   if (file.fileKind === "PDF") {
     return (
@@ -129,10 +131,10 @@ function ThumbnailPreview({
 
   return (
     <img
-      src={`/api/id-cards/${file.id}/file`}
+      src={`/api/id-cards/${file.id}/file?v=${encodeURIComponent(file.updatedAt)}`}
       alt={file.title}
       loading="lazy"
-      onError={() => setImgError(true)}
+      onError={() => setFailedKey(versionKey)}
       className={`object-cover w-full h-full ${className}`}
     />
   );
@@ -216,6 +218,8 @@ export function IdCardDriveView() {
 
   // Upload form state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const [replacingFile, setReplacingFile] = useState(false);
   const [selectedUploadFiles, setSelectedUploadFiles] = useState<File[]>([]);
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadHolderName, setUploadHolderName] = useState("");
@@ -546,6 +550,33 @@ export function IdCardDriveView() {
       showToast("error", err instanceof Error ? err.message : "Could not save details");
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handleReplaceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newFile = e.target.files?.[0];
+    e.target.value = "";
+    if (!newFile || !previewFile) return;
+
+    try {
+      setReplacingFile(true);
+      const fd = new FormData();
+      fd.append("file", newFile);
+      const res = await fetch(`/api/id-cards/${previewFile.id}`, {
+        method: "PUT",
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.error?.message || "Failed to replace file");
+      }
+      setFiles((prev) => prev.map((f) => (f.id === previewFile.id ? json.data : f)));
+      setPreviewFile(json.data);
+      showToast("success", "ID card image/PDF updated (barcode link unchanged)");
+    } catch (err: unknown) {
+      showToast("error", err instanceof Error ? err.message : "Could not replace file");
+    } finally {
+      setReplacingFile(false);
     }
   };
 
@@ -1591,7 +1622,7 @@ export function IdCardDriveView() {
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 overflow-hidden flex flex-col min-h-[320px]">
               {previewFile.fileKind === "PDF" ? (
                 <iframe
-                  src={`/api/id-cards/${previewFile.id}/file`}
+                  src={`/api/id-cards/${previewFile.id}/file?v=${encodeURIComponent(previewFile.updatedAt)}`}
                   title={previewFile.title}
                   className="w-full h-[420px] border-0"
                 />
@@ -1600,13 +1631,35 @@ export function IdCardDriveView() {
                   <ThumbnailPreview file={previewFile} className="max-h-[400px] object-contain rounded" />
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <a
-                  href={`/api/id-cards/${previewFile.id}/file?download=1`}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download Original
-                </a>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div className="flex items-center gap-3">
+                  <a
+                    href={`/api/id-cards/${previewFile.id}/file?download=1&v=${encodeURIComponent(previewFile.updatedAt)}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download Original
+                  </a>
+                  {canModifyFile(previewFile) && (
+                    <>
+                      <input
+                        ref={replaceInputRef}
+                        type="file"
+                        accept={ACCEPTED_FILE_INPUT}
+                        className="hidden"
+                        onChange={handleReplaceFile}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        isLoading={replacingFile}
+                        onClick={() => replaceInputRef.current?.click()}
+                      >
+                        <UploadCloud className="h-3 w-3" /> Replace File
+                      </Button>
+                    </>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
