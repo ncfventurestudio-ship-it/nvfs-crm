@@ -49,6 +49,9 @@ const globalForState = globalThis as unknown as {
 
 export function isSupabaseConfigured(): boolean {
   const url = (process.env.SUPABASE_DATABASE_URL || "").trim();
+  if (!url || url.includes("[YOUR-PASSWORD]") || url.includes("[PROJECT-REF]")) {
+    return false;
+  }
   return url.startsWith("postgresql://") || url.startsWith("postgres://");
 }
 

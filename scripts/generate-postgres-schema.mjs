@@ -14,7 +14,7 @@ let pg = raw.replace(
 
 pg = pg.replace(
   /datasource db \{[\s\S]*?\}/,
-  `datasource db {\n  provider = "postgresql"\n  url      = env("SUPABASE_DATABASE_URL")\n}`
+  `datasource db {\n  provider  = "postgresql"\n  url       = env("SUPABASE_DATABASE_URL")\n  directUrl = env("SUPABASE_DIRECT_URL")\n}`
 );
 
 // Convert MySQL-specific @db.LongText to PostgreSQL @db.Text
