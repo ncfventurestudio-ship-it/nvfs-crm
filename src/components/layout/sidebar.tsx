@@ -40,6 +40,7 @@ import {
   Landmark,
   User,
   QrCode,
+  Database,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -133,6 +134,7 @@ export function Sidebar() {
         { title: "Platform Overview", href: "/app/super-admin", icon: Server },
         { title: "Persona & Role Allocations", href: "/app/super-admin#personas", icon: ShieldAlert },
         { title: "Company Management", href: "/app/super-admin/companies", icon: Building },
+        { title: "Database Backup & Failover", href: "/app/super-admin/database", icon: Database },
         { title: "Platform Settings", href: "/app/super-admin/settings", icon: Settings },
       ],
     });

@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build --webpack",
+    "build": "node scripts/generate-postgres-schema.mjs && prisma generate && prisma generate --schema=prisma/schema.postgres.prisma && next build --webpack",
+    "db:sync-pg-schema": "node scripts/generate-postgres-schema.mjs && prisma generate --schema=prisma/schema.postgres.prisma",
+    "db:push-supabase": "node scripts/generate-postgres-schema.mjs && prisma db push --schema=prisma/schema.postgres.prisma",
     "start": "next start",
     "lint": "eslint",
     "test": "npx tsx scripts/verify-auth-security.ts && npx tsx scripts/verify-rbac-matrix.ts && npx tsx scripts/verify-idor-isolation.ts && npx tsx scripts/verify-file-security.ts && npx tsx scripts/verify-regression.ts",

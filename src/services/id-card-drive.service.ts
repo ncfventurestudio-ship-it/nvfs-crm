@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getActiveDatabaseEngine } from "@/lib/db-failover-state";
 import { AuthenticatedUser } from "@/types";
 import { generateShareToken } from "@/lib/id-card-storage";
 
@@ -18,6 +19,63 @@ function isMissingTableError(err: unknown): boolean {
 
 export async function ensureIdCardDriveTables(): Promise<void> {
   if (tablesEnsured) return;
+
+  if (getActiveDatabaseEngine() === "supabase") {
+    await db.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "IdCardFolder" (
+        "id" VARCHAR(191) NOT NULL,
+        "organizationId" VARCHAR(191) NOT NULL,
+        "name" TEXT NOT NULL,
+        "parentId" VARCHAR(191) NULL,
+        "color" VARCHAR(191) NULL DEFAULT '#2563eb',
+        "createdById" VARCHAR(191) NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY ("id")
+      );
+    `);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFolder_organizationId_idx" ON "IdCardFolder" ("organizationId");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFolder_parentId_idx" ON "IdCardFolder" ("parentId");`);
+
+    await db.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "IdCardFile" (
+        "id" VARCHAR(191) NOT NULL,
+        "organizationId" VARCHAR(191) NOT NULL,
+        "folderId" VARCHAR(191) NULL,
+        "employeeId" VARCHAR(191) NULL,
+        "shareToken" VARCHAR(64) NOT NULL,
+        "title" TEXT NOT NULL,
+        "holderName" TEXT NULL,
+        "cardNumber" VARCHAR(128) NULL,
+        "department" TEXT NULL,
+        "notes" TEXT NULL,
+        "fileName" TEXT NOT NULL,
+        "storagePath" TEXT NOT NULL,
+        "mimeType" VARCHAR(191) NOT NULL,
+        "fileExtension" VARCHAR(32) NOT NULL,
+        "fileKind" VARCHAR(16) NOT NULL,
+        "fileSize" INTEGER NOT NULL DEFAULT 0,
+        "isPublicLinkEnabled" BOOLEAN NOT NULL DEFAULT true,
+        "scanCount" INTEGER NOT NULL DEFAULT 0,
+        "lastScannedAt" TIMESTAMP(3) NULL,
+        "isStarred" BOOLEAN NOT NULL DEFAULT false,
+        "uploadedById" VARCHAR(191) NULL,
+        "uploadedByName" TEXT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY ("id")
+      );
+    `);
+    await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "IdCardFile_shareToken_key" ON "IdCardFile" ("shareToken");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_organizationId_idx" ON "IdCardFile" ("organizationId");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_folderId_idx" ON "IdCardFile" ("folderId");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_employeeId_idx" ON "IdCardFile" ("employeeId");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_shareToken_idx" ON "IdCardFile" ("shareToken");`);
+    await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "IdCardFile_organizationId_createdAt_idx" ON "IdCardFile" ("organizationId", "createdAt");`);
+
+    tablesEnsured = true;
+    return;
+  }
 
   await db.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS \`IdCardFolder\` (

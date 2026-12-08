@@ -235,14 +235,22 @@ export default function PlatformSettingsPage() {
             </h2>
           </div>
 
-          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-            <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              <span>Hostinger MySQL Primary Pool Active</span>
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                <span>Hostinger MySQL Primary + 4-Hour Supabase Failover Mirror</span>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                All data writes to Hostinger MySQL and syncs to Supabase PostgreSQL every 4 hours, with automatic failover if MySQL is corrupted or unavailable.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Multi-tenant point-in-time recovery (PITR) enabled. Continuous replication with automated daily snapshots at 00:00 UTC.
-            </p>
+            <Link
+              href="/app/super-admin/database"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 transition-colors"
+            >
+              <Database className="h-3.5 w-3.5" /> Open Failover Console
+            </Link>
           </div>
         </div>
       </div>

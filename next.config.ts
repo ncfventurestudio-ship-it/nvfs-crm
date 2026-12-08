@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   compress: true,
+  serverExternalPackages: ["@prisma/client", "@prisma/postgres-client"],
   experimental: {
     cpus: 2,
     workerThreads: false,
