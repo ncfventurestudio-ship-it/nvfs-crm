@@ -72,12 +72,8 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 4. Auth routes: redirect /login to /app/overview if already authenticated
-  if (pathname === "/login") {
-    if (isAuthenticated) {
-      return applySecurityHeaders(NextResponse.redirect(new URL("/app/overview", request.url)));
-    }
-  }
+  // Note: /login -> /app redirect is handled authoritatively in Node (src/app/login/layout.tsx)
+  // using DB-backed session validation so stale/idle-expired/revoked cookies never loop.
 
   return applySecurityHeaders(NextResponse.next());
 }
