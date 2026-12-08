@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
-import { FileText, Download, Lock, FileCheck, BookOpen, Layers } from "lucide-react";
+import { FileText, Download, Lock, FileCheck, BookOpen, QrCode, ArrowRight } from "lucide-react";
 
 interface DocItem {
   id: string;
@@ -25,7 +26,7 @@ export default function MyDocumentsPage() {
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.data) {
-            const policyDocs = json.data.map((p: any) => ({
+            const policyDocs = json.data.map((p: { id: string; title: string; effectiveDate: string }) => ({
               id: p.id,
               title: p.title,
               category: "POLICY" as const,
@@ -69,6 +70,28 @@ export default function MyDocumentsPage() {
           </Badge>
         }
       />
+
+      <Link
+        href="/app/id-cards"
+        className="flex items-center justify-between gap-4 rounded-xl border border-blue-500/30 bg-gradient-to-r from-blue-600/10 via-indigo-600/10 to-amber-500/10 p-4 hover:border-blue-500/50 transition-all"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+            <QrCode className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Company ID Card Drive &amp; Barcode Links
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Store company ID card photos (all image formats) or PDFs and generate scannable barcode redirect links.
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+          Open ID Drive <ArrowRight className="h-3.5 w-3.5" />
+        </span>
+      </Link>
 
       {loading ? (
         <div className="py-12 text-center text-sm text-slate-400">Loading document vault...</div>

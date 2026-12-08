@@ -39,6 +39,7 @@ import {
   GitBranch,
   Landmark,
   User,
+  QrCode,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -200,6 +201,7 @@ export function Sidebar() {
       items: [
         { title: "HR Executive Center", href: "/app/dashboard/hr", icon: Sparkles },
         { title: "Employee Directory", href: "/app/hr/employees", icon: Users },
+        { title: "ID Card Drive", href: "/app/id-cards", icon: QrCode },
         { title: "Company People", href: "/app/people", icon: UserPlus },
         { title: "Organization Hierarchy", href: "/app/hr/hierarchy", icon: GitBranch },
         { title: "Departments & Teams", href: "/app/hr", icon: Building },
@@ -332,6 +334,7 @@ export function Sidebar() {
         icon: isExecutiveOrAdmin ? CalendarCheck : Calendar,
       },
       { title: "Salary & Payslips", href: "/app/payroll/my-payslips", icon: FileCheck },
+      { title: "ID Card Drive", href: "/app/id-cards", icon: QrCode },
       { title: "Document Vault", href: "/app/documents", icon: FileText },
       { title: "Request Center", href: "/app/requests", icon: FileText },
       { title: "Communications", href: "/app/communications", icon: MessageSquare },

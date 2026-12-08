@@ -111,6 +111,10 @@ model Organization {
   taxRates             TaxRate[]
   accountingSetting    AccountingSetting?
 
+  // Company ID Card Drive
+  idCardFolders        IdCardFolder[]
+  idCardFiles          IdCardFile[]
+
   @@index([code])
 }
 
@@ -403,6 +407,7 @@ model Employee {
   createdConversations           Conversation[]           @relation("ConversationCreator")
   authoredAnnouncements          Announcement[]           @relation("AnnouncementAuthor")
   readAnnouncements              AnnouncementRead[]
+  idCardFiles                    IdCardFile[]
 
   @@index([organizationId])
   @@index([departmentId])
@@ -3577,6 +3582,65 @@ model RateLimitBucket {
 
   @@index([blockedUntil])
   @@index([lastAttempt])
+}
+
+// ==========================================
+// COMPANY ID CARD DRIVE & BARCODE VAULT
+// ==========================================
+
+model IdCardFolder {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String         @db.LongText
+  parentId       String?
+  parent         IdCardFolder?  @relation("IdCardFolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       IdCardFolder[] @relation("IdCardFolderHierarchy")
+  color          String?        @default("#2563eb")
+  createdById    String?        @db.VarChar(191)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  files          IdCardFile[]
+
+  @@index([organizationId])
+  @@index([parentId])
+}
+
+model IdCardFile {
+  id                  String        @id @default(cuid())
+  organizationId      String
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  folderId            String?
+  folder              IdCardFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  employeeId          String?
+  employee            Employee?     @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  shareToken          String        @unique @db.VarChar(64)
+  title               String        @db.LongText
+  holderName          String?       @db.LongText
+  cardNumber          String?       @db.VarChar(128)
+  department          String?       @db.LongText
+  notes               String?       @db.LongText
+  fileName            String        @db.LongText
+  storagePath         String        @db.LongText
+  mimeType            String        @db.VarChar(191)
+  fileExtension       String        @db.VarChar(32)
+  fileKind            String        @db.VarChar(16) // IMAGE or PDF
+  fileSize            Int           @default(0)
+  isPublicLinkEnabled Boolean       @default(true)
+  scanCount           Int           @default(0)
+  lastScannedAt       DateTime?
+  isStarred           Boolean       @default(false)
+  uploadedById        String?       @db.VarChar(191)
+  uploadedByName      String?       @db.LongText
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@index([organizationId])
+  @@index([folderId])
+  @@index([employeeId])
+  @@index([shareToken])
+  @@index([organizationId, createdAt])
 }
 
 

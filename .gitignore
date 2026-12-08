@@ -55,3 +55,6 @@ next-env.d.ts
 !/storage/employee-documents/
 /storage/employee-documents/*
 !/storage/employee-documents/.gitkeep
+!/storage/id-cards/
+/storage/id-cards/*
+!/storage/id-cards/.gitkeep
