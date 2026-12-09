@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { db } from "@/lib/db";
+import {
+  db,
+  DbTarget,
+  isNareeMysqlConfigured,
+  resolveDbTargetForOrganization,
+  runWithDbTarget,
+} from "@/lib/db";
 import {
   SessionManager,
   revokeUserSessions,
@@ -97,14 +103,36 @@ export async function POST(req: NextRequest) {
     const { record } = tokenCheck;
     const passwordHash = await bcrypt.hash(newPassword, 12);
 
+    let targetDb: DbTarget =
+      isNareeMysqlConfigured() &&
+      resolveDbTargetForOrganization({ name: record.companyName }) === "naree"
+        ? "naree"
+        : "nfvs";
+
     let dbUser: { id: string; email: string; passwordHash: string; isActive: boolean } | null = null;
     try {
-      dbUser = await db.user.findFirst({
-        where: {
-          OR: [{ id: record.userId }, { email: record.email.toLowerCase() }],
-        },
-        select: { id: true, email: true, passwordHash: true, isActive: true },
-      });
+      dbUser = await runWithDbTarget(targetDb, () =>
+        db.user.findFirst({
+          where: {
+            OR: [{ id: record.userId }, { email: record.email.toLowerCase() }],
+          },
+          select: { id: true, email: true, passwordHash: true, isActive: true },
+        })
+      );
+      if (!dbUser && targetDb === "nfvs" && isNareeMysqlConfigured()) {
+        const nareeUser = await runWithDbTarget("naree", () =>
+          db.user.findFirst({
+            where: {
+              OR: [{ id: record.userId }, { email: record.email.toLowerCase() }],
+            },
+            select: { id: true, email: true, passwordHash: true, isActive: true },
+          })
+        ).catch(() => null);
+        if (nareeUser) {
+          dbUser = nareeUser;
+          targetDb = "naree";
+        }
+      }
     } catch {
       if (!isOfflineDevAuthEnabled()) {
         return errorResponse("Database unavailable while updating password.", "SERVICE_UNAVAILABLE", 503);
@@ -126,10 +154,12 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      await db.user.update({
-        where: { id: dbUser.id },
-        data: { passwordHash },
-      });
+      await runWithDbTarget(targetDb, () =>
+        db.user.update({
+          where: { id: dbUser.id },
+          data: { passwordHash },
+        })
+      );
 
       await SessionManager.revokeAllUserSessions(dbUser.id).catch(() => {});
       revokeUserSessions(dbUser.id);
@@ -160,23 +190,25 @@ export async function POST(req: NextRequest) {
     await RateLimiter.recordSuccessfulLoginAsync(record.email).catch(() => {});
 
     if (record.requestNumber) {
-      await db.employeeRequest
-        .updateMany({
+      await runWithDbTarget(targetDb, () =>
+        db.employeeRequest.updateMany({
           where: { requestNumber: record.requestNumber, category: "PASSWORD_RESET" },
           data: { status: "APPROVED", approvedAt: new Date() },
         })
-        .catch(() => {});
+      ).catch(() => {});
     }
 
-    await AuditService.logMutation({
-      actorId: dbUser?.id || record.userId,
-      action: "USER_PASSWORD_RESET_SELF_SERVICE",
-      entity: "User",
-      entityId: dbUser?.id || record.userId,
-      newValue: { email: record.email, resetVia: "email_link" },
-      ipAddress: ip,
-      userAgent: req.headers.get("user-agent") || "Browser",
-    }).catch(() => {});
+    await runWithDbTarget(targetDb, () =>
+      AuditService.logMutation({
+        actorId: dbUser?.id || record.userId,
+        action: "USER_PASSWORD_RESET_SELF_SERVICE",
+        entity: "User",
+        entityId: dbUser?.id || record.userId,
+        newValue: { email: record.email, resetVia: "email_link" },
+        ipAddress: ip,
+        userAgent: req.headers.get("user-agent") || "Browser",
+      })
+    ).catch(() => {});
 
     return successResponse({
       reset: true,

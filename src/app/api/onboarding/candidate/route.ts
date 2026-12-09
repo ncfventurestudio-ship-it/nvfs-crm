@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { db } from "@/lib/db";
+import { db, DbTarget, isNareeMysqlConfigured, runWithDbTarget } from "@/lib/db";
 import { RateLimiter } from "@/lib/rate-limiter";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
@@ -73,11 +73,16 @@ export async function POST(req: NextRequest) {
     } = parse.data;
 
     const normalizedEmail = email.trim().toLowerCase();
+    const codeUpper = (orgCode || "NFVS").trim().toUpperCase();
+    const targetDb: DbTarget =
+      (codeUpper === "NF" || codeUpper === "NAREE") && isNareeMysqlConfigured()
+        ? "naree"
+        : "nfvs";
 
+    return await runWithDbTarget(targetDb, async () => {
     // Resolve target organization
     let org = null;
     if (orgCode) {
-      const codeUpper = orgCode.trim().toUpperCase();
       if (codeUpper === "NF" || codeUpper === "NAREE") {
         org = await db.organization.findFirst({
           where: {
@@ -185,6 +190,7 @@ export async function POST(req: NextRequest) {
       },
       201
     );
+    });
   } catch (err: any) {
     console.error("[Candidate Pre-Onboarding Submission Error]:", err);
     return errorResponse(

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import {
+  db,
+  DbTarget,
+  isNareeMysqlConfigured,
+  resolveDbTargetForOrganization,
+  runWithDbTarget,
+} from "@/lib/db";
 import { isOfflineDevAuthEnabled } from "@/lib/auth";
 import { EmailService } from "@/services/email.service";
 import { AuditService } from "@/services/audit.service";
@@ -62,36 +68,49 @@ export async function POST(req: NextRequest) {
     } | null = null;
 
     try {
-      const dbEmp = await db.employee.findFirst({
-        where: { email: rawEmail },
-        include: {
-          organization: { select: { id: true, name: true } },
-          user: { select: { id: true, email: true, isActive: true } },
-        },
-      });
-
-      if (dbEmp && dbEmp.firstName?.trim() && dbEmp.lastName?.trim()) {
-        const linkedUser =
-          dbEmp.user ||
-          (await db.user.findUnique({
+      const findEmployeeInDb = async (target: DbTarget) =>
+        runWithDbTarget(target, async () => {
+          const emp = await db.employee.findFirst({
             where: { email: rawEmail },
-            select: { id: true, email: true, isActive: true },
-          }));
+            include: {
+              organization: { select: { id: true, name: true, code: true } },
+              user: { select: { id: true, email: true, isActive: true } },
+            },
+          });
+          if (!emp || !emp.firstName?.trim() || !emp.lastName?.trim()) return null;
+          const linkedUser =
+            emp.user ||
+            (await db.user.findUnique({
+              where: { email: rawEmail },
+              select: { id: true, email: true, isActive: true },
+            }));
+          return linkedUser ? { emp, linkedUser } : null;
+        });
 
-        if (linkedUser) {
-          matchedEmployee = {
-            id: dbEmp.id,
-            firstName: dbEmp.firstName.trim(),
-            lastName: dbEmp.lastName.trim(),
-            email: dbEmp.email.trim().toLowerCase(),
-            employeeNumber: dbEmp.employeeNumber,
-            employmentStatus: dbEmp.employmentStatus,
-            organizationId: dbEmp.organizationId,
-            companyName: dbEmp.organization?.name || "Naree Foundation & NFVS",
-            userId: linkedUser.id,
-            userIsActive: linkedUser.isActive,
-          };
+      let found = await findEmployeeInDb("nfvs");
+      if (isNareeMysqlConfigured()) {
+        const belongsToNaree =
+          found && resolveDbTargetForOrganization(found.emp.organization) === "naree";
+        if (!found || belongsToNaree) {
+          const nareeFound = await findEmployeeInDb("naree").catch(() => null);
+          if (nareeFound) found = nareeFound;
         }
+      }
+
+      if (found) {
+        const { emp: dbEmp, linkedUser } = found;
+        matchedEmployee = {
+          id: dbEmp.id,
+          firstName: dbEmp.firstName.trim(),
+          lastName: dbEmp.lastName.trim(),
+          email: dbEmp.email.trim().toLowerCase(),
+          employeeNumber: dbEmp.employeeNumber,
+          employmentStatus: dbEmp.employmentStatus,
+          organizationId: dbEmp.organizationId,
+          companyName: dbEmp.organization?.name || "Naree Foundation & NFVS",
+          userId: linkedUser.id,
+          userIsActive: linkedUser.isActive,
+        };
       }
     } catch (dbErr: unknown) {
       console.warn(

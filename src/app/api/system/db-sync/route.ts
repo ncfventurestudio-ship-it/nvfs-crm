@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { DbBackupSyncService } from "@/services/db-backup-sync.service";
-import { readDbResilienceState } from "@/lib/db-failover-state";
+import { isMysqlConfigured, isNareeSupabaseConfigured, readDbResilienceState } from "@/lib/db-failover-state";
 
 export const dynamic = "force-dynamic";
 
@@ -43,24 +43,32 @@ export async function POST(req: NextRequest) {
       actor = user.email;
     }
 
-    // Check health/failover first, then run Hostinger -> Supabase sync if MySQL is primary
-    const failoverCheck = await DbBackupSyncService.checkAndFailoverIfNeeded();
-    if (failoverCheck.activePrimary === "supabase") {
-      return successResponse({
-        skippedSync: true,
-        reason: "Supabase PostgreSQL is currently active primary; skipping Hostinger -> Supabase overwrite.",
-        failoverCheck,
-        state: readDbResilienceState(),
-      });
-    }
+    const failoverCheck = await DbBackupSyncService.checkAndFailoverIfNeeded("nfvs");
+    const summary =
+      failoverCheck.activePrimary === "mysql"
+        ? await DbBackupSyncService.syncDatabases({
+            direction: "mysql_to_supabase",
+            triggeredBy: actor,
+            companyTarget: "nfvs",
+          })
+        : null;
 
-    const summary = await DbBackupSyncService.syncDatabases({
-      direction: "mysql_to_supabase",
-      triggeredBy: actor,
-    });
+    let nareeSummary = null;
+    if (isMysqlConfigured("naree") && isNareeSupabaseConfigured()) {
+      const nareeFailover = await DbBackupSyncService.checkAndFailoverIfNeeded("naree");
+      if (nareeFailover.activePrimary === "mysql") {
+        nareeSummary = await DbBackupSyncService.syncDatabases({
+          direction: "mysql_to_supabase",
+          triggeredBy: actor,
+          companyTarget: "naree",
+        });
+      }
+    }
 
     return successResponse({
       summary,
+      nareeSummary,
+      failoverCheck,
       state: readDbResilienceState(),
     });
   } catch (err: unknown) {

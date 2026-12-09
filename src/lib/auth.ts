@@ -1,7 +1,19 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { db, isDbCircuitOpen, recordDbFailure } from "./db";
+import {
+  db,
+  DbTarget,
+  isDbCircuitOpen,
+  isNareeMysqlConfigured,
+  recordDbFailure,
+  resolveDbTargetForOrganization,
+  runWithDbTarget,
+} from "./db";
+import {
+  ACTIVE_DB_COOKIE_NAME,
+  verifyDbTargetCookie,
+} from "./edge-session";
 import {
   AuthenticatedUser,
   SystemRoleCode,
@@ -114,12 +126,17 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     if (!session) return null;
     userId = session.userId;
     activeCompanyId = session.activeCompanyId || null;
+    const homeDb: DbTarget = session.homeDb === "naree" ? "naree" : "nfvs";
+    const signedActiveDb = isNareeMysqlConfigured()
+      ? verifyDbTargetCookie(cookieStore.get(ACTIVE_DB_COOKIE_NAME)?.value, session.sessionId)
+      : null;
+    let activeDb: DbTarget = signedActiveDb || homeDb;
 
     const requestedCompanyId =
       cookieStore.get(ACTIVE_COMPANY_COOKIE_NAME)?.value || activeCompanyId || null;
 
     // Check in-memory cache first
-    const cacheKey = `${userId}:${requestedCompanyId || "default"}`;
+    const cacheKey = `${userId}:${activeDb}:${requestedCompanyId || "default"}`;
     const cached = userSessionMemoryCache.get(userId);
     const now = Date.now();
     if (cached && cached.companyKey === cacheKey && now - cached.cachedAt < CACHE_TTL_MS) {
@@ -153,38 +170,40 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       }
 
       try {
-        // Load user with roles and memberships
-        const dbLookup = db.user.findUnique({
-          where: { id: userId },
-          include: {
-            role: {
-              include: {
-                rolePermissions: {
-                  include: { permission: true },
+        // Load user with roles and memberships from the user's home database
+        const dbLookup = runWithDbTarget(homeDb, () =>
+          db.user.findUnique({
+            where: { id: userId },
+            include: {
+              role: {
+                include: {
+                  rolePermissions: {
+                    include: { permission: true },
+                  },
                 },
               },
-            },
-            memberships: {
-              include: {
-                organization: true,
-                role: {
-                  include: {
-                    rolePermissions: {
-                      include: { permission: true },
+              memberships: {
+                include: {
+                  organization: true,
+                  role: {
+                    include: {
+                      rolePermissions: {
+                        include: { permission: true },
+                      },
                     },
                   },
                 },
               },
-            },
-            employee: {
-              include: {
-                department: true,
-                team: true,
-                organization: true,
+              employee: {
+                include: {
+                  department: true,
+                  team: true,
+                  organization: true,
+                },
               },
             },
-          },
-        });
+          })
+        );
         const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
         const user = await Promise.race([
           dbLookup,
@@ -218,11 +237,36 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
 
     let allOrgs: any[] | null = null;
     if (isSuperAdmin) {
-      // Super Admin has access to all platform companies
-      allOrgs = await db.organization.findMany({
-        where: { status: { not: "ARCHIVED" } },
-        orderBy: { name: "asc" },
-      });
+      // Super Admin has access to companies across both isolated databases
+      const nfvsOrgs = await runWithDbTarget("nfvs", () =>
+        db.organization.findMany({
+          where: { status: { not: "ARCHIVED" } },
+          orderBy: { name: "asc" },
+        })
+      );
+      if (isNareeMysqlConfigured()) {
+        const nareeOrgs = await runWithDbTarget("naree", () =>
+          db.organization.findMany({
+            where: { status: { not: "ARCHIVED" } },
+            orderBy: { name: "asc" },
+          })
+        ).catch(() => []);
+
+        // Merge by code/id, preferring the dedicated Naree DB record for NAREE
+        const byCode = new Map<string, any>();
+        for (const org of nfvsOrgs) {
+          if (resolveDbTargetForOrganization(org) === "nfvs") {
+            byCode.set(org.code || org.id, org);
+          }
+        }
+        for (const org of nareeOrgs) {
+          byCode.set(org.code || org.id, org);
+        }
+        allOrgs = Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name));
+      } else {
+        allOrgs = nfvsOrgs;
+      }
+
       membershipSummaries = allOrgs.map((org) => ({
         id: `sa_${org.id}`,
         companyId: org.id,
@@ -232,7 +276,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
         primaryColor: org.primaryColor || "#2563eb",
         roleCode: "SUPER_ADMIN" as SystemRoleCode,
         roleName: "Super Admin",
-        isPrimary: org.code === "NFVS-CORP" || org.code === "APEX-TECH",
+        isPrimary: org.code === "NFVS-CORP" || org.code === "NFVS" || org.code === "APEX-TECH",
         status: org.status,
       }));
     } else if (user.memberships && user.memberships.length > 0) {
@@ -285,18 +329,33 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
       activeCompanyId = primary?.companyId || membershipSummaries[0]?.companyId || user.employee?.organizationId || null;
     }
 
-    // Load active organization details (reuse in-memory org if already loaded to eliminate redundant query)
+    // Ensure activeDb aligns with resolved activeCompanyId for security
+    const resolvedActiveSummaryHint = membershipSummaries.find((m) => m.companyId === activeCompanyId);
+    if (resolvedActiveSummaryHint) {
+      activeDb = resolveDbTargetForOrganization({
+        code: resolvedActiveSummaryHint.companyCode,
+        name: resolvedActiveSummaryHint.companyName,
+      });
+    } else if (!isSuperAdmin) {
+      activeDb = homeDb;
+    }
+
+    // Load active organization details (from the active company's database)
     let activeCompanySummary: CompanySummary | null = null;
     if (activeCompanyId) {
       let orgRecord: any =
         allOrgs?.find((o) => o.id === activeCompanyId) ||
-        user.memberships.find((m) => m.organization?.id === activeCompanyId)?.organization ||
-        (user.employee?.organization?.id === activeCompanyId ? user.employee.organization : null);
+        (activeDb === homeDb
+          ? user.memberships.find((m) => m.organization?.id === activeCompanyId)?.organization ||
+            (user.employee?.organization?.id === activeCompanyId ? user.employee.organization : null)
+          : null);
 
       if (!orgRecord) {
-        orgRecord = await db.organization.findUnique({
-          where: { id: activeCompanyId },
-        });
+        orgRecord = await runWithDbTarget(activeDb, () =>
+          db.organization.findUnique({
+            where: { id: activeCompanyId },
+          })
+        );
       }
 
       if (orgRecord) {
@@ -333,19 +392,21 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     const activeRole = activeMembership?.role || user.role;
     const activePermissions = activeRole.rolePermissions.map((rp) => rp.permission.code);
 
-    // Determine employee profile for active company (reuse in-memory employee if already for this company)
+    // Determine employee profile for active company (from activeDb)
     let activeEmployee: any = null;
     if (activeCompanyId) {
-      if (user.employee && user.employee.organizationId === activeCompanyId) {
+      if (activeDb === homeDb && user.employee && user.employee.organizationId === activeCompanyId) {
         activeEmployee = user.employee;
       } else {
-        activeEmployee = await db.employee.findFirst({
-          where: {
-            organizationId: activeCompanyId,
-            OR: [{ userId: user.id }, { email: user.email }],
-          },
-          include: { department: true, team: true, organization: true },
-        });
+        activeEmployee = await runWithDbTarget(activeDb, () =>
+          db.employee.findFirst({
+            where: {
+              organizationId: activeCompanyId,
+              OR: [{ userId: user.id }, { email: user.email }],
+            },
+            include: { department: true, team: true, organization: true },
+          })
+        );
       }
     }
 
@@ -378,9 +439,11 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Aut
     } else if (activeCompanySummary) {
       // Synthesize an active profile scoped to this active company
       // so all org-scoped queries (OverviewDashboard, tasks, finances) properly isolate to activeCompanyId
-      const firstDept = await db.department.findFirst({
-        where: { organizationId: activeCompanySummary.id },
-      });
+      const firstDept = await runWithDbTarget(activeDb, () =>
+        db.department.findFirst({
+          where: { organizationId: activeCompanySummary.id },
+        })
+      );
       finalEmployee = {
         id: `virtual_${user.id}_${activeCompanySummary.id}`,
         employeeNumber: `${activeCompanySummary.code}-EX-${user.id.slice(-4).toUpperCase()}`,

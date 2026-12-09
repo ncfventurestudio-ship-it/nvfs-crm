@@ -9,6 +9,7 @@ import {
   revokeSession,
   SessionManager,
 } from "@/lib/auth";
+import { ACTIVE_DB_COOKIE_NAME } from "@/lib/edge-session";
 import { AuditService } from "@/services/audit.service";
 import { successResponse } from "@/lib/api-response";
 
@@ -64,11 +65,13 @@ export async function POST(req: NextRequest) {
 
   response.cookies.set(SESSION_COOKIE_NAME, "", expiredOpts);
   response.cookies.set(ACTIVE_COMPANY_COOKIE_NAME, "", expiredOpts);
+  response.cookies.set(ACTIVE_DB_COOKIE_NAME, "", expiredOpts);
 
   if (cookieStore) {
     try {
       cookieStore.set(SESSION_COOKIE_NAME, "", expiredOpts);
       cookieStore.set(ACTIVE_COMPANY_COOKIE_NAME, "", expiredOpts);
+      cookieStore.set(ACTIVE_DB_COOKIE_NAME, "", expiredOpts);
     } catch {}
   }
 

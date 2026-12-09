@@ -1,10 +1,14 @@
 import { isSessionRevoked } from "./session-revocation";
 import { getSessionSecret } from "./session-token";
 
+export type DbTarget = "nfvs" | "naree";
+export const ACTIVE_DB_COOKIE_NAME = "nfvs_active_db";
+
 export interface SessionData {
   sessionId: string;
   userId: string;
   activeCompanyId?: string | null;
+  homeDb?: DbTarget;
   createdAt: number;
   expiresAt: number;
   lastActiveAt: number;
@@ -114,6 +118,7 @@ export function encodeOpaqueToken(payload: {
   sessionId: string;
   userId: string;
   activeCompanyId?: string | null;
+  homeDb?: DbTarget;
   createdAt: number;
   expiresAt: number;
 }): string {
@@ -177,11 +182,36 @@ export function decodeOpaqueToken(rawToken: string): SessionData | null {
       sessionId: data.sessionId,
       userId: data.userId,
       activeCompanyId: data.activeCompanyId || null,
+      homeDb: data.homeDb === "naree" ? "naree" : "nfvs",
       createdAt: data.createdAt,
       expiresAt: data.expiresAt,
       lastActiveAt: data.createdAt,
       revokedAt: null,
     };
+  } catch {
+    return null;
+  }
+}
+
+export function signDbTargetCookie(target: DbTarget, sessionId: string): string {
+  const secret = getSessionSecret();
+  const sig = sha256Hex(`${secret}:db:${sessionId}:${target}`).substring(0, 24);
+  return `${target}.${sig}`;
+}
+
+export function verifyDbTargetCookie(
+  rawCookie: string | null | undefined,
+  sessionId: string
+): DbTarget | null {
+  if (!rawCookie || !sessionId) return null;
+  const parts = rawCookie.split(".");
+  if (parts.length !== 2) return null;
+  const [target, sig] = parts;
+  if (target !== "nfvs" && target !== "naree") return null;
+  try {
+    const secret = getSessionSecret();
+    const expected = sha256Hex(`${secret}:db:${sessionId}:${target}`).substring(0, 24);
+    return timingSafeEqual(sig, expected) ? target : null;
   } catch {
     return null;
   }

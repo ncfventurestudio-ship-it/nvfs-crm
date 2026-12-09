@@ -1,10 +1,20 @@
 import bcrypt from "bcryptjs";
-import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
+import {
+  db,
+  DbTarget,
+  isDbCircuitOpen,
+  isNareeMysqlConfigured,
+  recordDbFailure,
+  resolveDbTargetForOrganization,
+  runWithDbTarget,
+} from "@/lib/db";
 import { AuthenticatedUser, SystemRoleCode } from "@/types";
 import { isValidBcryptHash } from "@/lib/auth";
 import { verifyOfflineCredentials } from "@/lib/offline-auth";
 import { EmployeeStore } from "@/lib/employee-store";
 import { SessionManager } from "@/lib/session-manager";
+
+export type AuthenticatedUserWithDb = AuthenticatedUser & { homeDb?: DbTarget };
 
 export class AuthService {
   /**
@@ -13,7 +23,10 @@ export class AuthService {
    * Universal passwords and master-password exceptions are strictly prohibited.
    * Fails closed with an error if the database is unavailable in production.
    */
-  static async verifyCredentials(emailOrId: string, passwordPlain: string): Promise<AuthenticatedUser | null> {
+  static async verifyCredentials(
+    emailOrId: string,
+    passwordPlain: string
+  ): Promise<AuthenticatedUserWithDb | null> {
     if (
       !emailOrId ||
       typeof emailOrId !== "string" ||
@@ -26,17 +39,16 @@ export class AuthService {
     const normalizedIdentifier = emailOrId.trim().toLowerCase();
 
     let user: any = null;
+    let homeDb: DbTarget = "nfvs";
     let dbError: any = null;
 
     const isIsolatedDevAllowed =
       process.env.NODE_ENV === "development" &&
       process.env.ALLOW_OFFLINE_DEV_AUTH === "true";
 
-    if (isIsolatedDevAllowed && isDbCircuitOpen()) {
-      dbError = new Error("Database offline (circuit open)");
-    } else {
-      try {
-        const dbLookup = db.user.findFirst({
+    const findUserInTarget = (target: DbTarget) =>
+      runWithDbTarget(target, () =>
+        db.user.findFirst({
           where: {
             OR: [
               { email: normalizedIdentifier },
@@ -58,15 +70,39 @@ export class AuthService {
               },
             },
           },
-        });
+        })
+      );
 
+    if (isIsolatedDevAllowed && isDbCircuitOpen()) {
+      dbError = new Error("Database offline (circuit open)");
+    } else {
+      try {
         const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
-        user = await Promise.race([
-          dbLookup,
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("Database operation timed out")), dbTimeoutMs)
-          ),
-        ]);
+        const lookupWithTimeout = async (target: DbTarget) =>
+          Promise.race([
+            findUserInTarget(target),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("Database operation timed out")), dbTimeoutMs)
+            ),
+          ]);
+
+        user = await lookupWithTimeout("nfvs");
+
+        // Route Naree Foundation users to the dedicated Naree MySQL database
+        if (isNareeMysqlConfigured()) {
+          const belongsToNareeInPrimary =
+            user &&
+            user.role?.code !== "SUPER_ADMIN" &&
+            resolveDbTargetForOrganization(user.employee?.organization) === "naree";
+
+          if (!user || belongsToNareeInPrimary) {
+            const nareeUser = await lookupWithTimeout("naree").catch(() => null);
+            if (nareeUser) {
+              user = nareeUser;
+              homeDb = "naree";
+            }
+          }
+        }
       } catch (err: any) {
         recordDbFailure(err);
         dbError = err;
@@ -129,16 +165,19 @@ export class AuthService {
       return null;
     }
 
-    // Update lastLoginAt non-blocking in background
-    db.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    }).catch(() => {});
+    // Update lastLoginAt non-blocking in background in the user's home DB
+    runWithDbTarget(homeDb, () =>
+      db.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+      })
+    ).catch(() => {});
 
     // 6. Build authenticated user strictly from database records
-    const authenticatedUser: AuthenticatedUser = {
+    const authenticatedUser: AuthenticatedUserWithDb = {
       id: user.id,
       email: user.email,
+      homeDb,
       roleCode: user.role.code as SystemRoleCode,
       roleName: user.role.name,
       roleLevel: user.role.level,

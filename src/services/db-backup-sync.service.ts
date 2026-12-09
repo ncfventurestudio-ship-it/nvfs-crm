@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import {
+  DbTarget,
   getMysqlClient,
   getSupabaseClient,
   isMysqlFatalOrCorruptedError,
@@ -10,8 +11,9 @@ import {
   activateSupabaseFailover,
   getActiveDatabaseEngine,
   isMysqlConfigured,
+  isNareeSupabaseConfigured,
   isSupabaseConfigured,
-  readDbResilienceState,
+  readCompanyResilienceState,
   recordSyncRun,
   setManualPrimaryDatabase,
   SyncRunSummary,
@@ -38,7 +40,7 @@ export interface DatabaseProbeResult {
 }
 
 const globalForSync = globalThis as unknown as {
-  __dbSyncInFlight?: Promise<SyncRunSummary> | null;
+  __dbSyncInFlight?: Record<string, Promise<SyncRunSummary> | null>;
 };
 
 /**
@@ -128,7 +130,10 @@ async function probeSingleClient(
       latencyMs: null,
       organizationCount: null,
       userCount: null,
-      error: engine === "supabase" ? "SUPABASE_DATABASE_URL is not configured" : "DATABASE_URL is not configured",
+      error:
+        engine === "supabase"
+          ? "Supabase database URL is not configured"
+          : "MySQL database URL is not configured",
     };
   }
 
@@ -199,20 +204,41 @@ type DynamicDelegate = {
 };
 
 export class DbBackupSyncService {
-  static async probeDatabases() {
-    const mysqlClient = isMysqlConfigured() ? getMysqlClient() : null;
-    const supabaseClient = isSupabaseConfigured() ? getSupabaseClient() : null;
+  static async probeDatabases(companyTarget: DbTarget = "nfvs") {
+    const mysqlClient = isMysqlConfigured(companyTarget) ? getMysqlClient(companyTarget) : null;
+    const supabaseClient = isSupabaseConfigured(companyTarget) ? getSupabaseClient(companyTarget) : null;
 
     const [mysql, supabase] = await Promise.all([
-      probeSingleClient("mysql", mysqlClient, isMysqlConfigured()),
-      probeSingleClient("supabase", supabaseClient, isSupabaseConfigured()),
+      probeSingleClient("mysql", mysqlClient, isMysqlConfigured(companyTarget)),
+      probeSingleClient("supabase", supabaseClient, isSupabaseConfigured(companyTarget)),
     ]);
+
+    let naree: {
+      mysql: DatabaseProbeResult;
+      supabase: DatabaseProbeResult;
+      activePrimary: "mysql" | "supabase";
+      state: ReturnType<typeof readCompanyResilienceState>;
+    } | null = null;
+
+    if (companyTarget === "nfvs" && (isMysqlConfigured("naree") || isNareeSupabaseConfigured())) {
+      const [nMysql, nSupa] = await Promise.all([
+        probeSingleClient("mysql", isMysqlConfigured("naree") ? getMysqlClient("naree") : null, isMysqlConfigured("naree")),
+        probeSingleClient("supabase", isSupabaseConfigured("naree") ? getSupabaseClient("naree") : null, isSupabaseConfigured("naree")),
+      ]);
+      naree = {
+        mysql: nMysql,
+        supabase: nSupa,
+        activePrimary: getActiveDatabaseEngine("naree"),
+        state: readCompanyResilienceState("naree"),
+      };
+    }
 
     return {
       mysql,
       supabase,
-      activePrimary: getActiveDatabaseEngine(),
-      state: readDbResilienceState(),
+      activePrimary: getActiveDatabaseEngine(companyTarget),
+      state: readCompanyResilienceState(companyTarget),
+      ...(naree ? { naree } : {}),
     };
   }
 
@@ -220,31 +246,32 @@ export class DbBackupSyncService {
    * Checks Hostinger MySQL health; if Hostinger is corrupted, wiped, or unreachable while
    * Supabase is healthy and has schema ready, automatically promotes Supabase as primary.
    */
-  static async checkAndFailoverIfNeeded(): Promise<{
+  static async checkAndFailoverIfNeeded(companyTarget: DbTarget = "nfvs"): Promise<{
     failedOver: boolean;
     activePrimary: "mysql" | "supabase";
+    companyTarget: DbTarget;
     reason?: string;
   }> {
-    const current = getActiveDatabaseEngine();
+    const current = getActiveDatabaseEngine(companyTarget);
     if (current === "supabase") {
-      return { failedOver: false, activePrimary: "supabase" };
+      return { failedOver: false, activePrimary: "supabase", companyTarget };
     }
-    if (!isSupabaseConfigured()) {
-      return { failedOver: false, activePrimary: "mysql" };
+    if (!isSupabaseConfigured(companyTarget)) {
+      return { failedOver: false, activePrimary: "mysql", companyTarget };
     }
 
-    const { mysql, supabase } = await this.probeDatabases();
+    const { mysql, supabase } = await this.probeDatabases(companyTarget);
     if (!mysql.healthy && supabase.healthy && supabase.schemaReady) {
-      const reason = `Auto-failover: Hostinger MySQL status=${mysql.status} (${mysql.error || "unavailable"})`;
-      activateSupabaseFailover(reason);
-      return { failedOver: true, activePrimary: "supabase", reason };
+      const reason = `Auto-failover (${companyTarget.toUpperCase()}): Hostinger MySQL status=${mysql.status} (${mysql.error || "unavailable"})`;
+      activateSupabaseFailover(reason, companyTarget);
+      return { failedOver: true, activePrimary: "supabase", companyTarget, reason };
     }
 
-    return { failedOver: false, activePrimary: "mysql" };
+    return { failedOver: false, activePrimary: "mysql", companyTarget };
   }
 
   /**
-   * Performs a full, foreign-key-safe synchronization across all 113 CRM models.
+   * Performs a full, foreign-key-safe synchronization across all CRM models for a company database.
    * - Default direction: Hostinger MySQL -> Supabase PostgreSQL (scheduled every 4 hours).
    * - Recovery direction: Supabase PostgreSQL -> Hostinger MySQL (after repairing a corrupted MySQL DB).
    */
@@ -252,15 +279,22 @@ export class DbBackupSyncService {
     direction?: "mysql_to_supabase" | "supabase_to_mysql";
     triggeredBy?: string;
     pruneDeleted?: boolean;
+    companyTarget?: DbTarget;
   } = {}): Promise<SyncRunSummary> {
-    if (globalForSync.__dbSyncInFlight) {
-      return globalForSync.__dbSyncInFlight;
+    const companyTarget: DbTarget = options.companyTarget || "nfvs";
+    if (!globalForSync.__dbSyncInFlight) {
+      globalForSync.__dbSyncInFlight = {};
+    }
+    if (globalForSync.__dbSyncInFlight[companyTarget]) {
+      return globalForSync.__dbSyncInFlight[companyTarget]!;
     }
 
-    const runPromise = this._executeSync(options).finally(() => {
-      globalForSync.__dbSyncInFlight = null;
+    const runPromise = this._executeSync({ ...options, companyTarget }).finally(() => {
+      if (globalForSync.__dbSyncInFlight) {
+        globalForSync.__dbSyncInFlight[companyTarget] = null;
+      }
     });
-    globalForSync.__dbSyncInFlight = runPromise;
+    globalForSync.__dbSyncInFlight[companyTarget] = runPromise;
     return runPromise;
   }
 
@@ -268,22 +302,25 @@ export class DbBackupSyncService {
     direction?: "mysql_to_supabase" | "supabase_to_mysql";
     triggeredBy?: string;
     pruneDeleted?: boolean;
+    companyTarget: DbTarget;
   }): Promise<SyncRunSummary> {
+    const companyTarget = options.companyTarget;
     const direction = options.direction || "mysql_to_supabase";
     const triggeredBy = options.triggeredBy || "scheduler";
     const pruneDeleted = options.pruneDeleted ?? true;
     const startedAt = new Date();
-    const runId = `sync_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+    const runId = `sync_${companyTarget}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
     const errors: string[] = [];
     let tablesSynced = 0;
     let rowsSynced = 0;
 
-    const mysqlClient = getMysqlClient();
-    const supabaseClient = getSupabaseClient();
+    const mysqlClient = getMysqlClient(companyTarget);
+    const supabaseClient = getSupabaseClient(companyTarget);
 
-    if (!isMysqlConfigured()) {
+    if (!isMysqlConfigured(companyTarget)) {
       const summary: SyncRunSummary = {
         id: runId,
+        companyTarget,
         direction,
         triggeredBy,
         startedAt: startedAt.toISOString(),
@@ -292,15 +329,20 @@ export class DbBackupSyncService {
         status: "FAILED",
         tablesSynced: 0,
         rowsSynced: 0,
-        errors: ["Hostinger MySQL DATABASE_URL is not configured."],
+        errors: [
+          companyTarget === "naree"
+            ? "Hostinger MySQL NAREE_DATABASE_URL is not configured."
+            : "Hostinger MySQL DATABASE_URL is not configured.",
+        ],
       };
-      recordSyncRun(summary);
+      recordSyncRun(summary, companyTarget);
       return summary;
     }
 
-    if (!supabaseClient || !isSupabaseConfigured()) {
+    if (!supabaseClient || !isSupabaseConfigured(companyTarget)) {
       const summary: SyncRunSummary = {
         id: runId,
+        companyTarget,
         direction,
         triggeredBy,
         startedAt: startedAt.toISOString(),
@@ -309,9 +351,13 @@ export class DbBackupSyncService {
         status: "FAILED",
         tablesSynced: 0,
         rowsSynced: 0,
-        errors: ["SUPABASE_DATABASE_URL is not configured or Supabase client is unavailable."],
+        errors: [
+          companyTarget === "naree"
+            ? "NAREE_SUPABASE_DATABASE_URL is not configured or Naree Supabase client is unavailable."
+            : "SUPABASE_DATABASE_URL is not configured or Supabase client is unavailable.",
+        ],
       };
-      recordSyncRun(summary);
+      recordSyncRun(summary, companyTarget);
       return summary;
     }
 
@@ -328,11 +374,13 @@ export class DbBackupSyncService {
       // If Hostinger MySQL is down/corrupt during scheduled mysql_to_supabase backup, auto-failover if Supabase is healthy!
       if (direction === "mysql_to_supabase" && dstProbe.healthy && dstProbe.schemaReady) {
         activateSupabaseFailover(
-          `Scheduled backup detected Hostinger MySQL ${srcProbe.status}: ${srcProbe.error || "unreachable"}`
+          `Scheduled backup (${companyTarget.toUpperCase()}) detected Hostinger MySQL ${srcProbe.status}: ${srcProbe.error || "unreachable"}`,
+          companyTarget
         );
       }
       const summary: SyncRunSummary = {
         id: runId,
+        companyTarget,
         direction,
         triggeredBy,
         startedAt: startedAt.toISOString(),
@@ -343,13 +391,14 @@ export class DbBackupSyncService {
         rowsSynced: 0,
         errors: [`Source database (${direction === "mysql_to_supabase" ? "Hostinger MySQL" : "Supabase"}) is ${srcProbe.status}: ${srcProbe.error}`],
       };
-      recordSyncRun(summary);
+      recordSyncRun(summary, companyTarget);
       return summary;
     }
 
     if (!dstProbe.healthy) {
       const summary: SyncRunSummary = {
         id: runId,
+        companyTarget,
         direction,
         triggeredBy,
         startedAt: startedAt.toISOString(),
@@ -364,7 +413,7 @@ export class DbBackupSyncService {
             : `Target database is ${dstProbe.status}: ${dstProbe.error}`,
         ],
       };
-      recordSyncRun(summary);
+      recordSyncRun(summary, companyTarget);
       return summary;
     }
 
@@ -531,6 +580,7 @@ export class DbBackupSyncService {
     const completedAt = new Date();
     const summary: SyncRunSummary = {
       id: runId,
+      companyTarget,
       direction,
       triggeredBy,
       startedAt: startedAt.toISOString(),
@@ -542,39 +592,54 @@ export class DbBackupSyncService {
       errors: errors.slice(0, 20),
     };
 
-    recordSyncRun(summary);
+    recordSyncRun(summary, companyTarget);
     return summary;
   }
 
-  static async switchPrimary(target: "mysql" | "supabase", syncFirst = false, actor = "super-admin") {
+  static async switchPrimary(
+    target: "mysql" | "supabase",
+    syncFirst = false,
+    actor = "super-admin",
+    companyTarget: DbTarget = "nfvs"
+  ) {
     if (target === "mysql") {
-      const mysqlProbe = await probeSingleClient("mysql", getMysqlClient(), isMysqlConfigured());
+      const mysqlProbe = await probeSingleClient(
+        "mysql",
+        getMysqlClient(companyTarget),
+        isMysqlConfigured(companyTarget)
+      );
       if (!mysqlProbe.healthy) {
-        throw new Error(`Cannot restore Hostinger MySQL as primary: database is ${mysqlProbe.status} (${mysqlProbe.error || "unavailable"})`);
+        throw new Error(`Cannot restore Hostinger MySQL (${companyTarget}) as primary: database is ${mysqlProbe.status} (${mysqlProbe.error || "unavailable"})`);
       }
       if (syncFirst) {
         const syncRes = await this.syncDatabases({
           direction: "supabase_to_mysql",
           triggeredBy: `${actor}:restore_before_failback`,
+          companyTarget,
         });
         if (syncRes.status === "FAILED") {
-          throw new Error(`Restore sync Supabase -> Hostinger failed: ${syncRes.errors[0] || "unknown error"}`);
+          throw new Error(`Restore sync Supabase -> Hostinger (${companyTarget}) failed: ${syncRes.errors[0] || "unknown error"}`);
         }
       }
       resetDbCircuit();
-      return setManualPrimaryDatabase("mysql", `Restored to Hostinger MySQL by ${actor}`);
+      return setManualPrimaryDatabase("mysql", `Restored to Hostinger MySQL by ${actor}`, companyTarget);
     }
 
-    const supaProbe = await probeSingleClient("supabase", getSupabaseClient(), isSupabaseConfigured());
+    const supaProbe = await probeSingleClient(
+      "supabase",
+      getSupabaseClient(companyTarget),
+      isSupabaseConfigured(companyTarget)
+    );
     if (!supaProbe.healthy || !supaProbe.schemaReady) {
-      throw new Error(`Cannot switch primary to Supabase: status=${supaProbe.status} (${supaProbe.error || "not ready"})`);
+      throw new Error(`Cannot switch primary (${companyTarget}) to Supabase: status=${supaProbe.status} (${supaProbe.error || "not ready"})`);
     }
     if (syncFirst) {
       await this.syncDatabases({
         direction: "mysql_to_supabase",
         triggeredBy: `${actor}:sync_before_switch`,
+        companyTarget,
       });
     }
-    return setManualPrimaryDatabase("supabase", `Switched primary to Supabase by ${actor}`);
+    return setManualPrimaryDatabase("supabase", `Switched primary to Supabase by ${actor}`, companyTarget);
   }
 }

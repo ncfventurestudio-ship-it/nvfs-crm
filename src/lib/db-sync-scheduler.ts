@@ -1,5 +1,7 @@
 import {
+  DbCompanyTarget,
   getActiveDatabaseEngine,
+  isMysqlConfigured,
   isSupabaseConfigured,
   readDbResilienceState,
   SYNC_INTERVAL_MS,
@@ -21,25 +23,26 @@ export function startDbBackupAndFailoverScheduler(): void {
 
   globalForScheduler.__dbSchedulerStarted = true;
 
-  // Determine how soon the first 4-hour backup should run based on persisted lastSyncAt
   const state = readDbResilienceState();
   const lastSyncMs = state.lastSyncAt ? new Date(state.lastSyncAt).getTime() : 0;
   const elapsedMs = lastSyncMs ? Date.now() - lastSyncMs : Infinity;
   const initialDelayMs = elapsedMs >= SYNC_INTERVAL_MS ? 30 * 1000 : Math.max(30 * 1000, SYNC_INTERVAL_MS - elapsedMs);
 
-  // Schedule catch-up or next 4-hour Hostinger MySQL -> Supabase sync
+  const targets: DbCompanyTarget[] = ["nfvs", "naree"];
+
+  // Schedule catch-up or next 4-hour Hostinger MySQL -> Supabase sync for each isolated company DB
   const scheduleSyncTick = () => {
-    if (!isSupabaseConfigured()) return;
-    if (getActiveDatabaseEngine() !== "mysql") {
-      // If currently failed over on Supabase, avoid overwriting Supabase from broken MySQL
-      return;
+    for (const companyTarget of targets) {
+      if (!isMysqlConfigured(companyTarget) || !isSupabaseConfigured(companyTarget)) continue;
+      if (getActiveDatabaseEngine(companyTarget) !== "mysql") continue;
+      void DbBackupSyncService.syncDatabases({
+        direction: "mysql_to_supabase",
+        triggeredBy: "4h-scheduler",
+        companyTarget,
+      }).catch((err) => {
+        console.error(`[4H DB Sync Scheduler Error:${companyTarget}]:`, err);
+      });
     }
-    void DbBackupSyncService.syncDatabases({
-      direction: "mysql_to_supabase",
-      triggeredBy: "4h-scheduler",
-    }).catch((err) => {
-      console.error("[4H DB Sync Scheduler Error]:", err);
-    });
   };
 
   setTimeout(() => {
@@ -50,11 +53,13 @@ export function startDbBackupAndFailoverScheduler(): void {
     }
   }, initialDelayMs);
 
-  // Periodic health probe for automatic failover if Hostinger MySQL becomes corrupted/deleted/unreachable
+  // Periodic health probe for automatic failover per company DB
   globalForScheduler.__dbHealthInterval = setInterval(() => {
-    if (!isSupabaseConfigured()) return;
-    if (getActiveDatabaseEngine() !== "mysql") return;
-    void DbBackupSyncService.checkAndFailoverIfNeeded().catch(() => {});
+    for (const companyTarget of targets) {
+      if (!isMysqlConfigured(companyTarget) || !isSupabaseConfigured(companyTarget)) continue;
+      if (getActiveDatabaseEngine(companyTarget) !== "mysql") continue;
+      void DbBackupSyncService.checkAndFailoverIfNeeded(companyTarget).catch(() => {});
+    }
   }, HEALTH_CHECK_INTERVAL_MS);
 
   if (typeof globalForScheduler.__dbHealthInterval.unref === "function") {

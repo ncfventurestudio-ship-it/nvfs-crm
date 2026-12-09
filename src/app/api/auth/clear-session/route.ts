@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ACTIVE_COMPANY_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { ACTIVE_DB_COOKIE_NAME } from "@/lib/edge-session";
 import { buildPublicRedirectUrl } from "@/lib/app-url";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest) {
 
   res.cookies.set(SESSION_COOKIE_NAME, "", expiredOpts);
   res.cookies.set(ACTIVE_COMPANY_COOKIE_NAME, "", expiredOpts);
+  res.cookies.set(ACTIVE_DB_COOKIE_NAME, "", expiredOpts);
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
   return res;
 }

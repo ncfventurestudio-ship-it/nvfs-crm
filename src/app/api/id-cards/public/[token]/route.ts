@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveIdCardFileBuffer } from "@/lib/id-card-storage";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
+import { isNareeMysqlConfigured, runWithDbTarget } from "@/lib/db";
 import path from "path";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,14 @@ export async function GET(
       return new NextResponse("Invalid ID card token", { status: 400 });
     }
 
-    const record = await IdCardDriveService.getFileByShareToken(cleanToken);
+    let record = await runWithDbTarget("nfvs", () =>
+      IdCardDriveService.getFileByShareToken(cleanToken)
+    );
+    if (!record && isNareeMysqlConfigured()) {
+      record = await runWithDbTarget("naree", () =>
+        IdCardDriveService.getFileByShareToken(cleanToken)
+      ).catch(() => null);
+    }
     if (!record) {
       return new NextResponse("ID card not found", { status: 404 });
     }

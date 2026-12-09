@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, isNareeMysqlConfigured, resolveDbTargetForOrganization, runWithDbTarget } from "@/lib/db";
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { AuditService } from "@/services/audit.service";
 import bcrypt from "bcryptjs";
@@ -20,21 +20,40 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const companies = await db.organization.findMany({
-      orderBy: { createdAt: "desc" },
-      include: {
-        _count: {
-          select: {
-            departments: true,
-            employees: true,
-            clients: true,
-            tasks: true,
-            invoices: true,
-            memberships: true,
+    const queryCompaniesInCurrentDb = () =>
+      db.organization.findMany({
+        orderBy: { createdAt: "desc" },
+        include: {
+          _count: {
+            select: {
+              departments: true,
+              employees: true,
+              clients: true,
+              tasks: true,
+              invoices: true,
+              memberships: true,
+            },
           },
         },
-      },
-    });
+      });
+
+    const nfvsCompanies = await runWithDbTarget("nfvs", queryCompaniesInCurrentDb);
+    let companies = nfvsCompanies;
+    if (isNareeMysqlConfigured()) {
+      const nareeCompanies = await runWithDbTarget("naree", queryCompaniesInCurrentDb).catch(() => []);
+      const byCode = new Map<string, (typeof nfvsCompanies)[number]>();
+      for (const c of nfvsCompanies) {
+        if (resolveDbTargetForOrganization(c) === "nfvs") {
+          byCode.set(c.code || c.id, c);
+        }
+      }
+      for (const c of nareeCompanies) {
+        byCode.set(c.code || c.id, c);
+      }
+      companies = Array.from(byCode.values()).sort(
+        (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)
+      );
+    }
 
     const formattedCompanies = companies.map((c) => ({
       id: c.id,

@@ -1,5 +1,6 @@
 import { isSessionRevoked, revokeSession as revokeInMemorySession, revokeUserSessions as revokeInMemoryUserSessions } from "./session-revocation";
 import {
+  DbTarget,
   decodeOpaqueToken,
   encodeOpaqueToken,
   generateRandomHex,
@@ -55,18 +56,21 @@ export class SessionManager {
   static async createSession(params: {
     userId: string;
     activeCompanyId?: string | null;
+    homeDb?: DbTarget;
     ipAddress?: string | null;
     userAgent?: string | null;
     customTtlMs?: number;
   }): Promise<string> {
     const now = Date.now();
     const expiresAt = now + (params.customTtlMs || SESSION_TTL_MS);
+    const homeDb: DbTarget = params.homeDb === "naree" ? "naree" : "nfvs";
     const sessionId = sha256Hex(`${params.userId}:${now}:${generateRandomHex(8)}`).substring(0, 24);
 
     const rawToken = encodeOpaqueToken({
       sessionId,
       userId: params.userId,
       activeCompanyId: params.activeCompanyId || null,
+      homeDb,
       createdAt: now,
       expiresAt,
     });
@@ -76,6 +80,7 @@ export class SessionManager {
       sessionId,
       userId: params.userId,
       activeCompanyId: params.activeCompanyId,
+      homeDb,
       createdAt: now,
       expiresAt,
       lastActiveAt: now,
@@ -89,21 +94,23 @@ export class SessionManager {
 
     let persisted = false;
     try {
-      const { isDbCircuitOpen } = await import("@/lib/db");
+      const { isDbCircuitOpen, runWithDbTarget } = await import("@/lib/db");
       if (!isDbCircuitOpen()) {
         const db = await getPrismaDb();
         if (db?.session) {
-          const insertPromise = db.session.create({
-            data: {
-              sessionTokenHash: tokenHash,
-              userId: params.userId,
-              activeCompanyId: params.activeCompanyId || null,
-              ipAddress: params.ipAddress || null,
-              userAgent: params.userAgent || null,
-              expiresAt: new Date(expiresAt),
-              lastActiveAt: new Date(now),
-            },
-          });
+          const insertPromise = runWithDbTarget(homeDb, () =>
+            db.session.create({
+              data: {
+                sessionTokenHash: tokenHash,
+                userId: params.userId,
+                activeCompanyId: params.activeCompanyId || null,
+                ipAddress: params.ipAddress || null,
+                userAgent: params.userAgent || null,
+                expiresAt: new Date(expiresAt),
+                lastActiveAt: new Date(now),
+              },
+            })
+          );
           const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
           await Promise.race([
             insertPromise,
@@ -173,18 +180,21 @@ export class SessionManager {
     if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
       session = cached.session;
     } else {
-      // 2. Query authoritative database session store
+      // 2. Query authoritative database session store (in the user's home DB)
       let dbQueried = false;
       let dbFailed = false;
+      const homeDb: DbTarget = decoded.homeDb === "naree" ? "naree" : "nfvs";
       try {
-        const { isDbCircuitOpen } = await import("@/lib/db");
+        const { isDbCircuitOpen, runWithDbTarget } = await import("@/lib/db");
         if (!isDbCircuitOpen()) {
           const db = await getPrismaDb();
           if (db?.session) {
             dbQueried = true;
-            const dbPromise = db.session.findUnique({
-              where: { sessionTokenHash: tokenHash },
-            });
+            const dbPromise = runWithDbTarget(homeDb, () =>
+              db.session.findUnique({
+                where: { sessionTokenHash: tokenHash },
+              })
+            );
             const dbTimeoutMs = process.env.NODE_ENV === "production" ? 15000 : 10000;
             const dbSession = await Promise.race([
               dbPromise,
@@ -196,6 +206,7 @@ export class SessionManager {
                 sessionId: dbSession.id,
                 userId: dbSession.userId,
                 activeCompanyId: dbSession.activeCompanyId,
+                homeDb,
                 createdAt: new Date(dbSession.createdAt).getTime(),
                 expiresAt: new Date(dbSession.expiresAt).getTime(),
                 lastActiveAt: new Date(dbSession.lastActiveAt).getTime(),
@@ -255,12 +266,16 @@ export class SessionManager {
     if (now - session.lastActiveAt > 5 * 60 * 1000) {
       session.lastActiveAt = now;
       try {
+        const { runWithDbTarget } = await import("@/lib/db");
         const db = await getPrismaDb();
         if (db?.session) {
-          await db.session.update({
-            where: { sessionTokenHash: tokenHash },
-            data: { lastActiveAt: new Date(now) },
-          }).catch(() => {});
+          const homeDb: DbTarget = session.homeDb === "naree" ? "naree" : "nfvs";
+          await runWithDbTarget(homeDb, () =>
+            db.session.update({
+              where: { sessionTokenHash: tokenHash },
+              data: { lastActiveAt: new Date(now) },
+            })
+          ).catch(() => {});
         }
       } catch {}
     }
@@ -287,12 +302,16 @@ export class SessionManager {
     revokeInMemorySession(sessionId, expiresAt);
 
     try {
+      const { runWithDbTarget } = await import("@/lib/db");
       const db = await getPrismaDb();
       if (db?.session) {
-        await db.session.update({
-          where: { sessionTokenHash: tokenHash },
-          data: { revokedAt: new Date(now) },
-        }).catch(() => {});
+        const homeDb: DbTarget = decoded?.homeDb === "naree" ? "naree" : "nfvs";
+        await runWithDbTarget(homeDb, () =>
+          db.session.update({
+            where: { sessionTokenHash: tokenHash },
+            data: { revokedAt: new Date(now) },
+          })
+        ).catch(() => {});
       }
     } catch {}
   }
@@ -312,12 +331,23 @@ export class SessionManager {
     }
 
     try {
+      const { isNareeMysqlConfigured, runWithDbTarget } = await import("@/lib/db");
       const db = await getPrismaDb();
       if (db?.session) {
-        await db.session.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: new Date(now) },
-        }).catch(() => {});
+        await runWithDbTarget("nfvs", () =>
+          db.session.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: new Date(now) },
+          })
+        ).catch(() => {});
+        if (isNareeMysqlConfigured()) {
+          await runWithDbTarget("naree", () =>
+            db.session.updateMany({
+              where: { userId, revokedAt: null },
+              data: { revokedAt: new Date(now) },
+            })
+          ).catch(() => {});
+        }
       }
     } catch {}
   }
@@ -328,17 +358,22 @@ export class SessionManager {
   static async updateActiveCompany(rawToken: string | null | undefined, companyId: string): Promise<void> {
     if (!rawToken || !rawToken.startsWith("sess_")) return;
     const tokenHash = this.hashToken(rawToken);
+    const decoded = decodeOpaqueToken(rawToken);
     const cached = sessionMemoryCache.get(tokenHash);
     if (cached) {
       cached.session.activeCompanyId = companyId;
     }
     try {
+      const { runWithDbTarget } = await import("@/lib/db");
       const db = await getPrismaDb();
       if (db?.session) {
-        await db.session.update({
-          where: { sessionTokenHash: tokenHash },
-          data: { activeCompanyId: companyId },
-        }).catch(() => {});
+        const homeDb: DbTarget = decoded?.homeDb === "naree" ? "naree" : "nfvs";
+        await runWithDbTarget(homeDb, () =>
+          db.session.update({
+            where: { sessionTokenHash: tokenHash },
+            data: { activeCompanyId: companyId },
+          })
+        ).catch(() => {});
       }
     } catch {}
   }

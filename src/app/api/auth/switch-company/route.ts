@@ -5,7 +5,8 @@ import { invalidateOverviewDashboardCache } from "@/services/overview-dashboard.
 import { invalidateCeoDashboardCache } from "@/services/ceo-dashboard.service";
 import { AuditService } from "@/services/audit.service";
 import { errorResponse, successResponse } from "@/lib/api-response";
-import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
+import { db, DbTarget, isDbCircuitOpen, isNareeMysqlConfigured, recordDbFailure, resolveDbTargetForOrganization, runWithDbTarget } from "@/lib/db";
+import { ACTIVE_DB_COOKIE_NAME, decodeOpaqueToken, signDbTargetCookie } from "@/lib/edge-session";
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,13 +24,28 @@ export async function POST(req: NextRequest) {
 
     const isSuperAdmin = user.roleCode === "SUPER_ADMIN" || user.roleLevel >= 100;
 
-    // Verify company exists in authoritative database
+    // Verify company exists across configured databases (preferring dedicated NAREE DB for Naree Foundation)
     let targetCompany: any = null;
+    let targetDb: DbTarget = "nfvs";
     if (!isDbCircuitOpen()) {
       try {
-        targetCompany = await db.organization.findUnique({
-          where: { id: companyId },
-        });
+        if (isNareeMysqlConfigured()) {
+          const nareeMatch = await runWithDbTarget("naree", () =>
+            db.organization.findUnique({ where: { id: companyId } })
+          ).catch(() => null);
+          if (nareeMatch) {
+            targetCompany = nareeMatch;
+            targetDb = "naree";
+          }
+        }
+        if (!targetCompany) {
+          targetCompany = await runWithDbTarget("nfvs", () =>
+            db.organization.findUnique({ where: { id: companyId } })
+          );
+          if (targetCompany) {
+            targetDb = resolveDbTargetForOrganization(targetCompany);
+          }
+        }
       } catch (dbErr: any) {
         recordDbFailure(dbErr);
       }
@@ -62,26 +78,34 @@ export async function POST(req: NextRequest) {
       await SessionManager.updateActiveCompany(sessionToken, targetCompany.id).catch(() => {});
     }
 
-    // Audit log company switch event
+    // Audit log company switch event in the target company's database
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-    await AuditService.logMutation({
-      actorId: user.id,
-      action: "COMPANY_SWITCH",
-      entity: "Organization",
-      entityId: targetCompany.id,
-      organizationId: targetCompany.id,
-      newValue: {
-        companyId: targetCompany.id,
-        companyName: targetCompany.name,
-        companyCode: targetCompany.code,
-      },
-      metadata: {
-        previousCompanyId: user.activeCompany?.id,
-        userRole: user.roleCode,
-      },
-      ipAddress: ip,
-      userAgent: req.headers.get("user-agent") || "Browser",
-    });
+    await runWithDbTarget(targetDb, () =>
+      AuditService.logMutation({
+        actorId: user.id,
+        action: "COMPANY_SWITCH",
+        entity: "Organization",
+        entityId: targetCompany.id,
+        organizationId: targetCompany.id,
+        newValue: {
+          companyId: targetCompany.id,
+          companyName: targetCompany.name,
+          companyCode: targetCompany.code,
+          targetDb,
+        },
+        metadata: {
+          previousCompanyId: user.activeCompany?.id,
+          userRole: user.roleCode,
+        },
+        ipAddress: ip,
+        userAgent: req.headers.get("user-agent") || "Browser",
+      })
+    ).catch(() => {});
+
+    const decodedSession = sessionToken ? decodeOpaqueToken(sessionToken) : null;
+    const signedDbCookie = decodedSession
+      ? signDbTargetCookie(targetDb, decodedSession.sessionId)
+      : null;
 
     const response = successResponse({
       activeCompanyId: targetCompany.id,
@@ -89,6 +113,7 @@ export async function POST(req: NextRequest) {
       companyCode: targetCompany.code,
       primaryColor: targetCompany.primaryColor,
       secondaryColor: targetCompany.secondaryColor,
+      targetDb,
       message: `Switched context to ${targetCompany.name}`,
     });
 
@@ -100,10 +125,16 @@ export async function POST(req: NextRequest) {
       path: "/",
     };
     response.cookies.set(ACTIVE_COMPANY_COOKIE_NAME, targetCompany.id, cookieOpts);
+    if (signedDbCookie) {
+      response.cookies.set(ACTIVE_DB_COOKIE_NAME, signedDbCookie, cookieOpts);
+    }
 
     try {
       const cookieStore = await cookies();
       cookieStore.set(ACTIVE_COMPANY_COOKIE_NAME, targetCompany.id, cookieOpts);
+      if (signedDbCookie) {
+        cookieStore.set(ACTIVE_DB_COOKIE_NAME, signedDbCookie, cookieOpts);
+      }
     } catch {}
 
     return response;

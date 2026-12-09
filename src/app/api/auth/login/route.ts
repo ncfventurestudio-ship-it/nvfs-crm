@@ -5,6 +5,8 @@ import { AuditService } from "@/services/audit.service";
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { loginSchema } from "@/validations/auth.schema";
 import { SESSION_COOKIE_NAME, invalidateUserSessionCache, SessionManager } from "@/lib/auth";
+import { ACTIVE_DB_COOKIE_NAME, decodeOpaqueToken, signDbTargetCookie } from "@/lib/edge-session";
+import { DbTarget, runWithDbTarget } from "@/lib/db";
 import { RateLimiter } from "@/lib/rate-limiter";
 
 export async function POST(req: NextRequest) {
@@ -81,31 +83,40 @@ export async function POST(req: NextRequest) {
       await SessionManager.revokeSession(existingToken).catch(() => {});
     }
 
-    // Explicitly set active company context cookie to guarantee immediate tenant isolation
+    // Explicitly set active company & database context cookies to guarantee immediate tenant isolation
     const companyId = user.activeCompany?.id || user.employee?.organizationId;
+    const homeDb: DbTarget = user.homeDb === "naree" ? "naree" : "nfvs";
 
-    // Generate server-managed opaque session token (P0 requirement 1.3)
+    // Generate server-managed opaque session token (persisted in user's home DB)
     const token = await SessionManager.createSession({
       userId: user.id,
       activeCompanyId: companyId,
+      homeDb,
       ipAddress: ip,
       userAgent: req.headers.get("user-agent") || "Browser",
     });
 
+    const decodedToken = decodeOpaqueToken(token);
+    const signedDbCookie = decodedToken
+      ? signDbTargetCookie(homeDb, decodedToken.sessionId)
+      : null;
+
     invalidateUserSessionCache(user.id);
 
-    // Audit log (non-blocking)
-    AuditService.logMutation({
-      actorId: user.id,
-      organizationId: companyId || undefined,
-      action: "AUTH_LOGIN_SUCCESS",
-      entity: "User",
-      entityId: user.id,
-      newValue: { email: user.email, role: user.roleCode, companyId },
-      metadata: { source: "login_route" },
-      ipAddress: ip,
-      userAgent: req.headers.get("user-agent") || "Browser",
-    }).catch(() => {});
+    // Audit log (non-blocking, stored in user's home DB)
+    runWithDbTarget(homeDb, () =>
+      AuditService.logMutation({
+        actorId: user.id,
+        organizationId: companyId || undefined,
+        action: "AUTH_LOGIN_SUCCESS",
+        entity: "User",
+        entityId: user.id,
+        newValue: { email: user.email, role: user.roleCode, companyId, db: homeDb },
+        metadata: { source: "login_route" },
+        ipAddress: ip,
+        userAgent: req.headers.get("user-agent") || "Browser",
+      })
+    ).catch(() => {});
 
     const designation = (user.employee?.designation || "").trim().toLowerCase();
     const isAccountant =
@@ -160,6 +171,16 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (signedDbCookie) {
+      response.cookies.set(ACTIVE_DB_COOKIE_NAME, signedDbCookie, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 7 * 24 * 60 * 60,
+        path: "/",
+      });
+    }
+
     // Also sync to next/headers cookieStore if available
     try {
       const cookieStore = await cookies();
@@ -173,6 +194,16 @@ export async function POST(req: NextRequest) {
 
       if (companyId) {
         cookieStore.set("nfvs_active_company", companyId, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          maxAge: 7 * 24 * 60 * 60,
+          path: "/",
+        });
+      }
+
+      if (signedDbCookie) {
+        cookieStore.set(ACTIVE_DB_COOKIE_NAME, signedDbCookie, {
           httpOnly: true,
           secure: process.env.NODE_ENV === "production",
           sameSite: "lax",
