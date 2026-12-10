@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
-import { ShieldAlert, ShieldCheck, Clock, Lock, EyeOff, ScanLine, X } from "lucide-react";
+import React, { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
+import { ShieldAlert, ShieldCheck, Clock, Lock, EyeOff, ScanLine, X, Fingerprint } from "lucide-react";
 
 interface ProtectedIdCardViewerProps {
   token: string;
@@ -29,6 +29,18 @@ export function ProtectedIdCardViewer({
   const [isPrivacyShielded, setIsPrivacyShielded] = useState<boolean>(false);
   const [captureAlert, setCaptureAlert] = useState<boolean>(false);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [isHoldingToView, setIsHoldingToView] = useState<boolean>(false);
+  const [liveTimeLabel, setLiveTimeLabel] = useState<string>("");
+
+  const isTouchDevice = useSyncExternalStore(
+    () => () => {},
+    () =>
+      Boolean(
+        window.matchMedia?.("(pointer: coarse)").matches ||
+          (navigator.maxTouchPoints || 0) > 0
+      ),
+    () => false
+  );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
@@ -73,10 +85,23 @@ export function ProtectedIdCardViewer({
     }
   }, [token]);
 
-  // 2. Strict 30-second countdown & auto-close timer
+  // 2. Strict 30-second countdown & live watermark clock
   useEffect(() => {
+    const updateClock = () => {
+      setLiveTimeLabel(
+        new Date().toLocaleTimeString("en-IN", {
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      );
+    };
+
     const expiresAt = Date.now() + initialRemainingSeconds * 1000;
+    const initTimer = window.setTimeout(updateClock, 0);
     const interval = window.setInterval(() => {
+      updateClock();
       const msLeft = expiresAt - Date.now();
       if (msLeft <= 0) {
         window.clearInterval(interval);
@@ -85,7 +110,10 @@ export function ProtectedIdCardViewer({
         setRemainingSeconds(Math.ceil(msLeft / 1000));
       }
     }, 250);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
   }, [initialRemainingSeconds, closeSession]);
 
   // 3. Anti-screenshot, anti-save, anti-print, and focus-loss blackout listeners
@@ -105,6 +133,7 @@ export function ProtectedIdCardViewer({
     const handleVisibility = () => {
       if (document.hidden) {
         setIsPrivacyShielded(true);
+        setIsHoldingToView(false);
       } else if (!closedRef.current) {
         setIsPrivacyShielded(false);
       }
@@ -112,6 +141,21 @@ export function ProtectedIdCardViewer({
 
     const handleBlur = () => {
       setIsPrivacyShielded(true);
+      setIsHoldingToView(false);
+    };
+
+    const handlePageHide = () => {
+      setIsPrivacyShielded(true);
+      setIsHoldingToView(false);
+    };
+
+    const handleTouchGuard = (e: TouchEvent) => {
+      // Detect 2+ or 3-finger Android screenshot/pinch gestures and black out immediately
+      if (e.touches && e.touches.length >= 2) {
+        e.preventDefault?.();
+        setIsHoldingToView(false);
+        triggerCaptureShield();
+      }
     };
 
     const handleFocus = () => {
@@ -153,18 +197,24 @@ export function ProtectedIdCardViewer({
 
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("blur", handleBlur);
+    window.addEventListener("pagehide", handlePageHide);
     window.addEventListener("focus", handleFocus);
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     window.addEventListener("keyup", handleKeyUp, { capture: true });
     window.addEventListener("beforeprint", handleBeforePrint);
+    document.addEventListener("touchstart", handleTouchGuard, { passive: false, capture: true });
+    document.addEventListener("touchmove", handleTouchGuard, { passive: false, capture: true });
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("pagehide", handlePageHide);
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
       window.removeEventListener("keyup", handleKeyUp, { capture: true });
       window.removeEventListener("beforeprint", handleBeforePrint);
+      document.removeEventListener("touchstart", handleTouchGuard, { capture: true });
+      document.removeEventListener("touchmove", handleTouchGuard, { capture: true });
     };
   }, []);
 
@@ -374,15 +424,68 @@ export function ProtectedIdCardViewer({
               <div className={`relative w-full flex justify-center ${loading || loadError ? "hidden" : ""}`}>
                 <canvas
                   ref={canvasRef}
-                  className="max-w-full h-auto max-h-[75vh] rounded-xl pointer-events-none select-none"
+                  className={`max-w-full h-auto max-h-[75vh] rounded-xl pointer-events-none select-none transition-all duration-150 ${
+                    isTouchDevice && !isHoldingToView ? "blur-xl opacity-15 scale-[0.98]" : ""
+                  }`}
                   style={{ WebkitTouchCallout: "none" }}
                 />
+                {/* Dynamic live timestamp watermark overlay */}
+                {(!isTouchDevice || isHoldingToView) && liveTimeLabel && (
+                  <div className="pointer-events-none absolute inset-0 z-10 flex items-end justify-between p-3">
+                    <span className="rounded bg-slate-950/70 px-2 py-0.5 text-[10px] font-mono text-slate-200 border border-slate-700/60">
+                      LIVE SCAN • {liveTimeLabel} • {remainingSeconds}s
+                    </span>
+                  </div>
+                )}
                 {/* Transparent shield layer prevents direct canvas interaction/long-press */}
                 <div
                   className="absolute inset-0 z-10"
+                  style={{ touchAction: "none", WebkitTouchCallout: "none" }}
                   onContextMenu={(e) => e.preventDefault()}
                   onDragStart={(e) => e.preventDefault()}
                 />
+                {/* Smartphone Hold-to-Reveal Privacy Guard */}
+                {isTouchDevice && !isHoldingToView && (
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-4 text-center">
+                    <button
+                      type="button"
+                      className="select-none rounded-2xl border border-blue-400/50 bg-[#0b1326]/95 px-5 py-4 shadow-2xl active:scale-95 transition-transform flex flex-col items-center gap-2 max-w-xs"
+                      style={{ WebkitTouchCallout: "none", touchAction: "none" }}
+                      onTouchStart={(e) => {
+                        if (e.touches.length === 1) {
+                          setIsHoldingToView(true);
+                        } else {
+                          setIsHoldingToView(false);
+                          setCaptureAlert(true);
+                        }
+                      }}
+                      onTouchEnd={() => setIsHoldingToView(false)}
+                      onTouchCancel={() => setIsHoldingToView(false)}
+                      onMouseDown={() => setIsHoldingToView(true)}
+                      onMouseUp={() => setIsHoldingToView(false)}
+                      onMouseLeave={() => setIsHoldingToView(false)}
+                      onContextMenu={(e) => e.preventDefault()}
+                    >
+                      <Fingerprint className="h-8 w-8 text-blue-400" />
+                      <span className="text-sm font-bold text-white">
+                        Press &amp; Hold to View ID Card
+                      </span>
+                      <span className="text-[11px] text-slate-400 leading-snug">
+                        Release anytime to hide. Multi-finger capture gestures immediately black out the screen.
+                      </span>
+                    </button>
+                  </div>
+                )}
+                {isTouchDevice && isHoldingToView && (
+                  <div
+                    className="absolute inset-0 z-20"
+                    style={{ WebkitTouchCallout: "none", touchAction: "none" }}
+                    onTouchEnd={() => setIsHoldingToView(false)}
+                    onTouchCancel={() => setIsHoldingToView(false)}
+                    onMouseUp={() => setIsHoldingToView(false)}
+                    onContextMenu={(e) => e.preventDefault()}
+                  />
+                )}
               </div>
             )}
 
