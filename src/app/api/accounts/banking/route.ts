@@ -87,34 +87,52 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        // Create linked Account in Chart of Accounts
-        const code = `10${Math.floor(50 + Math.random() * 40)}`;
-        const glAccount = await db.account.create({
-          data: {
-            organizationId: orgId,
-            code,
-            name: `${bankName} - ${accountName}`,
-            type: "ASSET",
-            subcategory: accountType === "CASH" ? "CURRENT_ASSET" : "BANK",
-            balance: Number(openingBalance) || 0.0,
-            currency: "INR",
-          },
-        });
+        const opening = Number(openingBalance) || 0.0;
+        const bank = await db.$transaction(async (tx) => {
+          const existingCodes = new Set(
+            (
+              await tx.account.findMany({
+                where: { organizationId: orgId, code: { startsWith: "10" } },
+                select: { code: true },
+              })
+            ).map((a) => a.code)
+          );
+          let code = "";
+          for (let n = 1050; n <= 1099; n++) {
+            if (!existingCodes.has(String(n))) {
+              code = String(n);
+              break;
+            }
+          }
+          if (!code) code = `10${Date.now().toString().slice(-3)}`;
 
-        const bank = await db.bankAccount.create({
-          data: {
-            organizationId: orgId,
-            accountId: glAccount.id,
-            accountName,
-            bankName,
-            accountNumber,
-            accountType: accountType || "CURRENT",
-            ifscOrSwift,
-            branchName,
-            currentBalance: Number(openingBalance) || 0.0,
-            availableBalance: Number(openingBalance) || 0.0,
-            currency: "INR",
-          },
+          const glAccount = await tx.account.create({
+            data: {
+              organizationId: orgId,
+              code,
+              name: `${bankName} - ${accountName}`,
+              type: "ASSET",
+              subcategory: accountType === "CASH" ? "CURRENT_ASSET" : "BANK",
+              balance: opening,
+              currency: "INR",
+            },
+          });
+
+          return tx.bankAccount.create({
+            data: {
+              organizationId: orgId,
+              accountId: glAccount.id,
+              accountName,
+              bankName,
+              accountNumber,
+              accountType: accountType || "CURRENT",
+              ifscOrSwift,
+              branchName,
+              currentBalance: opening,
+              availableBalance: opening,
+              currency: "INR",
+            },
+          });
         });
 
         return successResponse(bank, 201);
@@ -166,22 +184,70 @@ export async function POST(req: NextRequest) {
         const txnRef = reference || `TRF-${Date.now().toString().slice(-6)}`;
         const txnDate = date ? new Date(date) : new Date();
 
-        await db.$transaction([
-          db.bankAccount.update({
+        await db.$transaction(async (tx) => {
+          await tx.bankAccount.update({
             where: { id: fromAccountId },
             data: {
               currentBalance: { decrement: transferAmount },
               availableBalance: { decrement: transferAmount },
             },
-          }),
-          db.bankAccount.update({
+          });
+          await tx.bankAccount.update({
             where: { id: toAccountId },
             data: {
               currentBalance: { increment: transferAmount },
               availableBalance: { increment: transferAmount },
             },
-          }),
-          db.bankTransaction.create({
+          });
+
+          // Keep linked GL accounts and double-entry journal in sync
+          if (fromBank.accountId) {
+            await tx.account.update({
+              where: { id: fromBank.accountId },
+              data: { balance: { decrement: transferAmount } },
+            });
+          }
+          if (toBank.accountId) {
+            await tx.account.update({
+              where: { id: toBank.accountId },
+              data: { balance: { increment: transferAmount } },
+            });
+          }
+          if (fromBank.accountId && toBank.accountId) {
+            const entryNumber = `JRN-${Date.now().toString().slice(-6)}`;
+            await tx.journalEntry.create({
+              data: {
+                organizationId: orgId,
+                entryNumber,
+                date: txnDate,
+                reference: txnRef,
+                notes: notes || `Bank transfer: ${fromBank.accountName} -> ${toBank.accountName}`,
+                sourceType: "BANK_TRANSFER",
+                sourceId: fromAccountId,
+                totalAmount: transferAmount,
+                status: "POSTED",
+                createdById: user.employee?.id || user.id,
+                lines: {
+                  create: [
+                    {
+                      accountId: toBank.accountId,
+                      type: "DEBIT",
+                      amount: transferAmount,
+                      description: `Transfer received from ${fromBank.accountName}`,
+                    },
+                    {
+                      accountId: fromBank.accountId,
+                      type: "CREDIT",
+                      amount: transferAmount,
+                      description: `Transfer sent to ${toBank.accountName}`,
+                    },
+                  ],
+                },
+              },
+            });
+          }
+
+          await tx.bankTransaction.create({
             data: {
               bankAccountId: fromAccountId,
               date: txnDate,
@@ -193,8 +259,8 @@ export async function POST(req: NextRequest) {
               status: "RECONCILED",
               reconciledAt: new Date(),
             },
-          }),
-          db.bankTransaction.create({
+          });
+          await tx.bankTransaction.create({
             data: {
               bankAccountId: toAccountId,
               date: txnDate,
@@ -206,10 +272,10 @@ export async function POST(req: NextRequest) {
               status: "RECONCILED",
               reconciledAt: new Date(),
             },
-          }),
-        ]);
+          });
+        });
 
-        return successResponse({ success: true, message: "Transfer completed successfully" });
+        return successResponse({ success: true, reference: txnRef, message: "Transfer completed successfully" });
       } catch (dbErr) {
         recordDbFailure(dbErr);
         if (!isOfflineDevAuthEnabled()) {

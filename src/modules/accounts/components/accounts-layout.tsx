@@ -86,7 +86,7 @@ export function AccountsLayout({ children }: AccountsLayoutProps) {
       <AccountsSidebar />
 
       {/* Main Accounts Workplace Area */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         <AccountsHeader
           onOpenQuickCreate={handleOpenQuickCreate}
           onOpenSearch={() => setSearchOpen(true)}
@@ -97,7 +97,7 @@ export function AccountsLayout({ children }: AccountsLayoutProps) {
           onSelectCompany={handleSelectCompany}
         />
 
-        <main className="flex-1 overflow-y-auto flex flex-col scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-800">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col p-4 md:p-6 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-800">
           {children}
         </main>
       </div>

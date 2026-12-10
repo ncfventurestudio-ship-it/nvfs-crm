@@ -1,10 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { TrendingUp, Printer, Download, Loader2, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
-export default function ProfitAndLossReportPage() {
+function ProfitAndLossInner() {
+  const searchParams = useSearchParams();
+  const isBudgetView = searchParams.get("view") === "budgets";
   const [report, setReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -36,11 +39,13 @@ export default function ProfitAndLossReportPage() {
               <TrendingUp className="h-4 w-4" />
             </div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Profit & Loss Statement (Income Statement)
+              {isBudgetView ? "Budgets vs Actuals (P&L Variance)" : "Profit & Loss Statement (Income Statement)"}
             </h1>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Revenue, cost of sales, operating overheads, and net operating profit.
+            {isBudgetView
+              ? "Compare fiscal revenue and operating cost targets against live Profit & Loss actuals."
+              : "Revenue, cost of sales, operating overheads, and net operating profit."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -142,8 +147,40 @@ export default function ProfitAndLossReportPage() {
             </div>
             <div className="text-xl font-mono text-emerald-400">{formatCurrency(report.netProfit)}</div>
           </div>
+
+          {isBudgetView && (
+            <div className="pt-4 border-t border-slate-800 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-blue-400">
+                Fiscal Budget Benchmark (vs Actuals)
+              </div>
+              <div className="grid grid-cols-3 gap-3 text-xs bg-slate-900/50 p-3 rounded-xl border border-slate-800">
+                <div>
+                  <div className="text-slate-400">Actual Revenue</div>
+                  <div className="font-mono font-bold text-emerald-400 mt-0.5">{formatCurrency(report.revenue.totalRevenue)}</div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Actual COGS + OpEx</div>
+                  <div className="font-mono font-bold text-purple-400 mt-0.5">
+                    {formatCurrency(report.costOfGoodsSold.totalCogs + report.operatingExpenses.totalOperatingExpenses)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Net Operating Result</div>
+                  <div className="font-mono font-bold text-white mt-0.5">{formatCurrency(report.netProfit)}</div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProfitAndLossReportPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-xs text-slate-400">Loading Profit & Loss...</div>}>
+      <ProfitAndLossInner />
+    </Suspense>
   );
 }

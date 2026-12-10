@@ -11,6 +11,10 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  Eye,
+  Trash2,
+  Printer,
+  X,
 } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 import { cn } from "@/lib/utils";
@@ -22,6 +26,20 @@ export default function AccountsBillsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [selectedBillForPayment, setSelectedBillForPayment] = useState<any | null>(null);
+  const [viewingBill, setViewingBill] = useState<any | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleDeleteBill = async (b: any) => {
+    if (!confirm(`Delete vendor bill ${b.invoiceNumber} and reverse its GL posting?`)) return;
+    setActionError(null);
+    const res = await fetch(`/api/accounts/bills/${b.id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setActionError(json.error?.message || "Failed to delete bill");
+      return;
+    }
+    fetchBills();
+  };
 
   const fetchBills = async () => {
     setLoading(true);
@@ -39,6 +57,9 @@ export default function AccountsBillsPage() {
 
   useEffect(() => {
     fetchBills();
+    const onMutated = () => fetchBills();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, [statusFilter]);
 
   const filteredBills = bills.filter((b) => {
@@ -78,6 +99,12 @@ export default function AccountsBillsPage() {
           <span>New Bill</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+          {actionError}
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c]">
@@ -183,19 +210,37 @@ export default function AccountsBillsPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {b.balance > 0 ? (
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <button
-                          onClick={() => {
-                            setSelectedBillForPayment(b);
-                            setQuickCreateOpen(true);
-                          }}
-                          className="px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 text-xs font-semibold transition-colors"
+                          onClick={() => setViewingBill(b)}
+                          className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
+                          title="View & Print Bill"
                         >
-                          Disburse
+                          <Eye className="h-3.5 w-3.5" />
                         </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-medium">Settled</span>
-                      )}
+                        {b.balance > 0 ? (
+                          <button
+                            onClick={() => {
+                              setSelectedBillForPayment(b);
+                              setQuickCreateOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 text-xs font-semibold transition-colors"
+                          >
+                            Disburse
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-medium px-1">Settled</span>
+                        )}
+                        {b.paidAmount === 0 && (
+                          <button
+                            onClick={() => handleDeleteBill(b)}
+                            className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            title="Delete Unpaid Bill"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -205,9 +250,71 @@ export default function AccountsBillsPage() {
         </div>
       </div>
 
+      {viewingBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white font-mono">
+                  {viewingBill.invoiceNumber}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Vendor: {viewingBill.vendor?.displayName || "Vendor"} • Status: {viewingBill.status}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print / PDF
+                </button>
+                <button onClick={() => setViewingBill(null)} className="text-slate-400 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2">Description</th>
+                    <th className="py-2 text-right">Qty</th>
+                    <th className="py-2 text-right">Rate</th>
+                    <th className="py-2 text-right">GST %</th>
+                    <th className="py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {(viewingBill.items || []).map((it: any) => (
+                    <tr key={it.id}>
+                      <td className="py-2">{it.description}</td>
+                      <td className="py-2 text-right font-mono">{it.quantity}</td>
+                      <td className="py-2 text-right font-mono">{formatCurrency(it.unitPrice)}</td>
+                      <td className="py-2 text-right font-mono">{it.taxRate}%</td>
+                      <td className="py-2 text-right font-mono font-semibold">{formatCurrency(it.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end border-t border-slate-800 pt-3 text-xs">
+              <div className="w-60 space-y-1">
+                <div className="flex justify-between"><span className="text-slate-400">Subtotal:</span><span className="font-mono">{formatCurrency(viewingBill.subtotal)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">Input GST:</span><span className="font-mono">{formatCurrency(viewingBill.taxAmount)}</span></div>
+                <div className="flex justify-between font-bold"><span>Total:</span><span className="font-mono">{formatCurrency(viewingBill.total)}</span></div>
+                <div className="flex justify-between text-emerald-400"><span>Paid:</span><span className="font-mono">{formatCurrency(viewingBill.paidAmount)}</span></div>
+                <div className="flex justify-between font-bold text-amber-400"><span>Balance Due:</span><span className="font-mono">{formatCurrency(viewingBill.balance)}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <AccountsQuickCreateModal
         open={quickCreateOpen}
         type={selectedBillForPayment ? "PAYMENT" : "BILL"}
+        defaultInvoiceId={selectedBillForPayment?.id}
         onClose={() => {
           setQuickCreateOpen(false);
           setSelectedBillForPayment(null);

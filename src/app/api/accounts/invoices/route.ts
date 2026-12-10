@@ -78,7 +78,14 @@ export async function POST(req: NextRequest) {
     // Calculate subtotal, tax and total server-side
     let subtotal = 0;
     let taxAmount = 0;
-    const computedItems = [];
+    const computedItems: Array<{
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      discount: number;
+      taxRate: number;
+      amount: number;
+    }> = [];
     for (const it of items) {
       const qty = Number(it.quantity ?? 1);
       const price = Number(it.unitPrice ?? 0);
@@ -158,36 +165,137 @@ export async function POST(req: NextRequest) {
     try {
       const clientExists = await db.client.findFirst({
         where: { id: clientId, organizationId: orgId },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!clientExists) {
         return errorResponse("Customer/Client not found in current organization", "NOT_FOUND", 404);
       }
 
-      const invoice = await db.invoice.create({
-        data: {
-          organizationId: orgId,
-          invoiceNumber,
-          invoiceType: "SALES",
-          clientId,
-          invoiceDate: invoiceDate ? new Date(invoiceDate) : new Date(),
-          dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 24 * 3600 * 1000),
-          currency: "INR",
-          subtotal,
-          taxRate: subtotal > 0 ? (taxAmount / subtotal) * 100 : 0,
-          taxAmount,
-          total,
-          balance: total,
-          paidAmount: 0,
-          status: "SENT",
-          notes,
-          terms,
-          createdById: user.employee?.id || "",
-          items: {
-            create: computedItems,
+      const invDateObj = invoiceDate ? new Date(invoiceDate) : new Date();
+      const dueDateObj = dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 24 * 3600 * 1000);
+
+      const invoice = await db.$transaction(async (tx) => {
+        const created = await tx.invoice.create({
+          data: {
+            organizationId: orgId,
+            invoiceNumber,
+            invoiceType: "SALES",
+            clientId,
+            invoiceDate: invDateObj,
+            dueDate: dueDateObj,
+            currency: "INR",
+            subtotal,
+            taxRate: subtotal > 0 ? (taxAmount / subtotal) * 100 : 0,
+            taxAmount,
+            total,
+            balance: total,
+            paidAmount: 0,
+            status: "SENT",
+            notes,
+            terms,
+            createdById: user.employee?.id || "",
+            items: {
+              create: computedItems,
+            },
           },
-        },
-        include: { client: true, items: true },
+          include: { client: true, items: true },
+        });
+
+        // Post accrual double-entry journal: Dr 1100 AR (total) / Cr 4010 Sales (subtotal) + Cr Output GST (taxAmount)
+        const arAcc =
+          (await tx.account.findFirst({ where: { organizationId: orgId, code: "1100" } })) ||
+          (await tx.account.findFirst({ where: { organizationId: orgId, type: "ASSET", subcategory: "CURRENT_ASSET" } }));
+        const salesAcc =
+          (await tx.account.findFirst({ where: { organizationId: orgId, code: "4010" } })) ||
+          (await tx.account.findFirst({ where: { organizationId: orgId, type: "INCOME" } }));
+        const cgstAcc = await tx.account.findFirst({ where: { organizationId: orgId, code: "2100" } });
+        const sgstAcc = await tx.account.findFirst({ where: { organizationId: orgId, code: "2110" } });
+
+        if (arAcc && salesAcc && total > 0) {
+          const jrnLines: Array<{
+            accountId: string;
+            type: "DEBIT" | "CREDIT";
+            amount: number;
+            description: string;
+            entityType: string;
+            entityId: string;
+          }> = [
+            {
+              accountId: arAcc.id,
+              type: "DEBIT",
+              amount: total,
+              description: `Invoice #${invoiceNumber} billed to ${clientExists.name}`,
+              entityType: "CLIENT",
+              entityId: clientId,
+            },
+          ];
+
+          if (taxAmount > 0 && cgstAcc && sgstAcc) {
+            const halfTax = Math.round((taxAmount / 2) * 100) / 100;
+            const otherHalfTax = Math.round((taxAmount - halfTax) * 100) / 100;
+            if (subtotal > 0) {
+              jrnLines.push({
+                accountId: salesAcc.id,
+                type: "CREDIT",
+                amount: subtotal,
+                description: `Revenue from Invoice #${invoiceNumber}`,
+                entityType: "CLIENT",
+                entityId: clientId,
+              });
+            }
+            jrnLines.push(
+              {
+                accountId: cgstAcc.id,
+                type: "CREDIT",
+                amount: halfTax,
+                description: `Output CGST on Invoice #${invoiceNumber}`,
+                entityType: "CLIENT",
+                entityId: clientId,
+              },
+              {
+                accountId: sgstAcc.id,
+                type: "CREDIT",
+                amount: otherHalfTax,
+                description: `Output SGST on Invoice #${invoiceNumber}`,
+                entityType: "CLIENT",
+                entityId: clientId,
+              }
+            );
+
+            await tx.account.update({ where: { id: salesAcc.id }, data: { balance: { increment: subtotal } } });
+            await tx.account.update({ where: { id: cgstAcc.id }, data: { balance: { increment: halfTax } } });
+            await tx.account.update({ where: { id: sgstAcc.id }, data: { balance: { increment: otherHalfTax } } });
+          } else {
+            jrnLines.push({
+              accountId: salesAcc.id,
+              type: "CREDIT",
+              amount: total,
+              description: `Revenue from Invoice #${invoiceNumber}`,
+              entityType: "CLIENT",
+              entityId: clientId,
+            });
+            await tx.account.update({ where: { id: salesAcc.id }, data: { balance: { increment: total } } });
+          }
+
+          await tx.account.update({ where: { id: arAcc.id }, data: { balance: { increment: total } } });
+
+          await tx.journalEntry.create({
+            data: {
+              organizationId: orgId,
+              entryNumber: `JRN-${Date.now().toString().slice(-6)}`,
+              date: invDateObj,
+              reference: `Sales Invoice ${invoiceNumber}`,
+              sourceType: "INVOICE",
+              sourceId: created.id,
+              totalAmount: total,
+              status: "POSTED",
+              createdById: user.employee?.id || user.id,
+              lines: { create: jrnLines },
+            },
+          });
+        }
+
+        return created;
       });
 
       return successResponse(invoice, 201);

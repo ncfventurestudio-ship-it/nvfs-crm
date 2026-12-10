@@ -13,6 +13,10 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  Eye,
+  Trash2,
+  Printer,
+  X,
 } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 import { cn } from "@/lib/utils";
@@ -24,6 +28,20 @@ export default function AccountsInvoicesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<any | null>(null);
+  const [viewingInvoice, setViewingInvoice] = useState<any | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleDeleteInvoice = async (inv: any) => {
+    if (!confirm(`Delete invoice ${inv.invoiceNumber} and reverse its GL posting?`)) return;
+    setActionError(null);
+    const res = await fetch(`/api/accounts/invoices/${inv.id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setActionError(json.error?.message || "Failed to delete invoice");
+      return;
+    }
+    fetchInvoices();
+  };
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -41,6 +59,9 @@ export default function AccountsInvoicesPage() {
 
   useEffect(() => {
     fetchInvoices();
+    const onMutated = () => fetchInvoices();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, [statusFilter]);
 
   const filteredInvoices = invoices.filter((inv) => {
@@ -80,6 +101,12 @@ export default function AccountsInvoicesPage() {
           <span>New Invoice</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+          {actionError}
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c]">
@@ -189,19 +216,37 @@ export default function AccountsInvoicesPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {inv.balance > 0 ? (
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <button
-                          onClick={() => {
-                            setSelectedInvoiceForPayment(inv);
-                            setQuickCreateOpen(true);
-                          }}
-                          className="px-2.5 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-semibold transition-colors"
+                          onClick={() => setViewingInvoice(inv)}
+                          className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
+                          title="View & Print Invoice"
                         >
-                          Record Pay
+                          <Eye className="h-3.5 w-3.5" />
                         </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-medium">Settled</span>
-                      )}
+                        {inv.balance > 0 ? (
+                          <button
+                            onClick={() => {
+                              setSelectedInvoiceForPayment(inv);
+                              setQuickCreateOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-semibold transition-colors"
+                          >
+                            Record Pay
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-medium px-1">Settled</span>
+                        )}
+                        {inv.paidAmount === 0 && (
+                          <button
+                            onClick={() => handleDeleteInvoice(inv)}
+                            className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            title="Delete Unpaid Invoice"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -211,9 +256,71 @@ export default function AccountsInvoicesPage() {
         </div>
       </div>
 
+      {viewingInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white font-mono">
+                  {viewingInvoice.invoiceNumber}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Customer: {viewingInvoice.client?.name || "Corporate Customer"} • Status: {viewingInvoice.status}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print / PDF
+                </button>
+                <button onClick={() => setViewingInvoice(null)} className="text-slate-400 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2">Description</th>
+                    <th className="py-2 text-right">Qty</th>
+                    <th className="py-2 text-right">Rate</th>
+                    <th className="py-2 text-right">GST %</th>
+                    <th className="py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {(viewingInvoice.items || []).map((it: any) => (
+                    <tr key={it.id}>
+                      <td className="py-2">{it.description}</td>
+                      <td className="py-2 text-right font-mono">{it.quantity}</td>
+                      <td className="py-2 text-right font-mono">{formatCurrency(it.unitPrice)}</td>
+                      <td className="py-2 text-right font-mono">{it.taxRate}%</td>
+                      <td className="py-2 text-right font-mono font-semibold">{formatCurrency(it.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end border-t border-slate-800 pt-3 text-xs">
+              <div className="w-60 space-y-1">
+                <div className="flex justify-between"><span className="text-slate-400">Subtotal:</span><span className="font-mono">{formatCurrency(viewingInvoice.subtotal)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">Tax:</span><span className="font-mono">{formatCurrency(viewingInvoice.taxAmount)}</span></div>
+                <div className="flex justify-between font-bold"><span>Total:</span><span className="font-mono">{formatCurrency(viewingInvoice.total)}</span></div>
+                <div className="flex justify-between text-emerald-400"><span>Paid:</span><span className="font-mono">{formatCurrency(viewingInvoice.paidAmount)}</span></div>
+                <div className="flex justify-between font-bold text-amber-400"><span>Balance Due:</span><span className="font-mono">{formatCurrency(viewingInvoice.balance)}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <AccountsQuickCreateModal
         open={quickCreateOpen}
         type={selectedInvoiceForPayment ? "PAYMENT" : "INVOICE"}
+        defaultInvoiceId={selectedInvoiceForPayment?.id}
         onClose={() => {
           setQuickCreateOpen(false);
           setSelectedInvoiceForPayment(null);

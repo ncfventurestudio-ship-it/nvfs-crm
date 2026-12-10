@@ -24,7 +24,7 @@ export function PageHeader({
       <Breadcrumbs items={breadcrumbs} />
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
               {title}
             </h1>

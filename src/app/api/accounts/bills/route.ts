@@ -77,7 +77,14 @@ export async function POST(req: NextRequest) {
 
     let subtotal = 0;
     let taxAmount = 0;
-    const computedItems = [];
+    const computedItems: Array<{
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      discount: number;
+      taxRate: number;
+      amount: number;
+    }> = [];
     for (const it of items) {
       const qty = Number(it.quantity ?? 1);
       const price = Number(it.unitPrice ?? 0);
@@ -151,36 +158,135 @@ export async function POST(req: NextRequest) {
     try {
       const vendorExists = await db.vendor.findFirst({
         where: { id: vendorId, organizationId: orgId },
-        select: { id: true },
+        select: { id: true, displayName: true },
       });
       if (!vendorExists) {
         return errorResponse("Vendor not found in current organization", "NOT_FOUND", 404);
       }
 
-      const bill = await db.invoice.create({
-        data: {
-          organizationId: orgId,
-          invoiceNumber: billNumber,
-          invoiceType: "VENDOR_PURCHASE",
-          vendorId,
-          invoiceDate: billDate ? new Date(billDate) : new Date(),
-          dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 24 * 3600 * 1000),
-          currency: "INR",
-          subtotal,
-          taxRate: subtotal > 0 ? (taxAmount / subtotal) * 100 : 0,
-          taxAmount,
-          total,
-          balance: total,
-          paidAmount: 0,
-          status: "APPROVED",
-          notes,
-          terms,
-          createdById: user.employee?.id || "",
-          items: {
-            create: computedItems,
+      const billDateObj = billDate ? new Date(billDate) : new Date();
+      const dueDateObj = dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 24 * 3600 * 1000);
+
+      const bill = await db.$transaction(async (tx) => {
+        const created = await tx.invoice.create({
+          data: {
+            organizationId: orgId,
+            invoiceNumber: billNumber,
+            invoiceType: "VENDOR_PURCHASE",
+            vendorId,
+            invoiceDate: billDateObj,
+            dueDate: dueDateObj,
+            currency: "INR",
+            subtotal,
+            taxRate: subtotal > 0 ? (taxAmount / subtotal) * 100 : 0,
+            taxAmount,
+            total,
+            balance: total,
+            paidAmount: 0,
+            status: "APPROVED",
+            notes,
+            terms,
+            createdById: user.employee?.id || "",
+            items: {
+              create: computedItems,
+            },
           },
-        },
-        include: { vendor: true, items: true },
+          include: { vendor: true, items: true },
+        });
+
+        // Post accrual double-entry journal: Dr 5010 COGS/Direct Cost (subtotal) + Dr Input GST (taxAmount) / Cr 2010 AP (total)
+        const apAcc =
+          (await tx.account.findFirst({ where: { organizationId: orgId, code: "2010" } })) ||
+          (await tx.account.findFirst({ where: { organizationId: orgId, type: "LIABILITY" } }));
+        const expAcc =
+          (await tx.account.findFirst({ where: { organizationId: orgId, code: "5010" } })) ||
+          (await tx.account.findFirst({ where: { organizationId: orgId, type: "EXPENSE" } }));
+        const inCgstAcc = await tx.account.findFirst({ where: { organizationId: orgId, code: "1300" } });
+        const inSgstAcc = await tx.account.findFirst({ where: { organizationId: orgId, code: "1310" } });
+
+        if (apAcc && expAcc && total > 0) {
+          const jrnLines: Array<{
+            accountId: string;
+            type: "DEBIT" | "CREDIT";
+            amount: number;
+            description: string;
+            entityType: string;
+            entityId: string;
+          }> = [];
+
+          if (taxAmount > 0 && inCgstAcc && inSgstAcc) {
+            const halfTax = Math.round((taxAmount / 2) * 100) / 100;
+            const otherHalfTax = Math.round((taxAmount - halfTax) * 100) / 100;
+            if (subtotal > 0) {
+              jrnLines.push({
+                accountId: expAcc.id,
+                type: "DEBIT",
+                amount: subtotal,
+                description: `Vendor purchase #${billNumber} from ${vendorExists.displayName}`,
+                entityType: "VENDOR",
+                entityId: vendorId,
+              });
+            }
+            jrnLines.push(
+              {
+                accountId: inCgstAcc.id,
+                type: "DEBIT",
+                amount: halfTax,
+                description: `Input CGST on Bill #${billNumber}`,
+                entityType: "VENDOR",
+                entityId: vendorId,
+              },
+              {
+                accountId: inSgstAcc.id,
+                type: "DEBIT",
+                amount: otherHalfTax,
+                description: `Input SGST on Bill #${billNumber}`,
+                entityType: "VENDOR",
+                entityId: vendorId,
+              }
+            );
+            await tx.account.update({ where: { id: expAcc.id }, data: { balance: { increment: subtotal } } });
+            await tx.account.update({ where: { id: inCgstAcc.id }, data: { balance: { increment: halfTax } } });
+            await tx.account.update({ where: { id: inSgstAcc.id }, data: { balance: { increment: otherHalfTax } } });
+          } else {
+            jrnLines.push({
+              accountId: expAcc.id,
+              type: "DEBIT",
+              amount: total,
+              description: `Vendor purchase #${billNumber} from ${vendorExists.displayName}`,
+              entityType: "VENDOR",
+              entityId: vendorId,
+            });
+            await tx.account.update({ where: { id: expAcc.id }, data: { balance: { increment: total } } });
+          }
+
+          jrnLines.push({
+            accountId: apAcc.id,
+            type: "CREDIT",
+            amount: total,
+            description: `Payable for Bill #${billNumber}`,
+            entityType: "VENDOR",
+            entityId: vendorId,
+          });
+          await tx.account.update({ where: { id: apAcc.id }, data: { balance: { increment: total } } });
+
+          await tx.journalEntry.create({
+            data: {
+              organizationId: orgId,
+              entryNumber: `JRN-${Date.now().toString().slice(-6)}`,
+              date: billDateObj,
+              reference: `Vendor Bill ${billNumber}`,
+              sourceType: "BILL",
+              sourceId: created.id,
+              totalAmount: total,
+              status: "POSTED",
+              createdById: user.employee?.id || user.id,
+              lines: { create: jrnLines },
+            },
+          });
+        }
+
+        return created;
       });
 
       return successResponse(bill, 201);

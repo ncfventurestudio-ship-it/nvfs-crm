@@ -634,13 +634,20 @@ export function isOperationsAuthorized(user: AuthenticatedUser, write = false): 
 }
 
 export function isInventoryAuthorized(user: AuthenticatedUser, write = false): boolean {
-  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CFO", "CTO", "CIO"];
-  const execWrite = ["ADMIN", "COO", "CFO", "CTO"];
+  const execRead = ["SUPER_ADMIN", "ADMIN", "CEO", "CHAIRPERSON", "COO", "CFO", "CTO", "CIO", "ACCOUNTANT"];
+  const execWrite = ["ADMIN", "COO", "CFO", "CTO", "ACCOUNTANT"];
   if (write ? execWrite.includes(user.roleCode) : execRead.includes(user.roleCode)) return true;
   if (userHasPermission(user, write ? "inventory:write" : "inventory:read")) return true;
   const ctx = empContextStrings(user);
   const dept = (user.employee?.departmentCode || "").toUpperCase();
-  return ctx.includes("operation") || ctx.includes("procurement") || ctx.includes("inventory") || dept === "OPS";
+  return (
+    ctx.includes("operation") ||
+    ctx.includes("procurement") ||
+    ctx.includes("inventory") ||
+    ctx.includes("account") ||
+    dept === "OPS" ||
+    dept === "FIN"
+  );
 }
 
 export function isHrOrAdmin(user: AuthenticatedUser): boolean {

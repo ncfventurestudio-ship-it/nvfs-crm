@@ -34,7 +34,7 @@ export class AccountsReportsService {
           db.expense.findMany({
             where: {
               organizationId: orgId,
-              status: { not: "REJECTED" },
+              status: { in: ["APPROVED", "PAID"] },
               date: { gte: start, lte: end },
             },
           }),
@@ -107,49 +107,47 @@ export class AccountsReportsService {
   static async getBalanceSheet(user: AuthenticatedUser, asOfDate?: string) {
     const orgId = AccountsService.getOrgId(user);
     let accounts: any[] = [];
-    let bankAccounts: any[] = [];
 
     if (isDbCircuitOpen()) {
       accounts = AccountsStore.getAccounts(orgId);
-      bankAccounts = AccountsStore.getBankAccounts(orgId);
     } else {
       try {
-        const results = await Promise.all([
-          db.account.findMany({
-            where: { organizationId: orgId, isActive: true },
-            orderBy: { code: "asc" },
-          }),
-          db.bankAccount.findMany({
-            where: { organizationId: orgId },
-          }),
-        ]);
-        accounts = results[0];
-        bankAccounts = results[1];
+        accounts = await db.account.findMany({
+          where: { organizationId: orgId, isActive: true },
+          include: { bankAccount: { select: { currentBalance: true } } },
+          orderBy: { code: "asc" },
+        });
       } catch (err) {
         recordDbFailure(err);
         accounts = AccountsStore.getAccounts(orgId);
-        bankAccounts = AccountsStore.getBankAccounts(orgId);
       }
     }
 
+    const resolveAmount = (a: any) =>
+      a.subcategory === "BANK" && typeof a.bankAccount?.currentBalance === "number"
+        ? a.bankAccount.currentBalance
+        : a.balance;
+
     const currentAssetsList = accounts.filter(
-      (a) => a.type === "ASSET" && (a.subcategory === "CURRENT_ASSET" || a.subcategory === "BANK")
+      (a) => a.type === "ASSET" && (a.subcategory === "CURRENT_ASSET" || a.subcategory === "BANK" || a.subcategory === "TAX_PAYABLE")
     );
     const fixedAssetsList = accounts.filter((a) => a.type === "ASSET" && a.subcategory === "FIXED_ASSET");
     const currentLiabilitiesList = accounts.filter((a) => a.type === "LIABILITY");
     const equityList = accounts.filter((a) => a.type === "EQUITY");
+    const incomeList = accounts.filter((a) => a.type === "INCOME");
+    const expenseList = accounts.filter((a) => a.type === "EXPENSE");
 
-    const bankTotal = bankAccounts.reduce((sum, b) => sum + (b.currentBalance || 0), 0);
-
-    const totalCurrentAssets = currentAssetsList.reduce((sum, a) => sum + a.balance, 0) + bankTotal;
+    const totalCurrentAssets = currentAssetsList.reduce((sum, a) => sum + resolveAmount(a), 0);
     const totalFixedAssets = fixedAssetsList.reduce((sum, a) => sum + a.balance, 0);
     const totalAssets = totalCurrentAssets + totalFixedAssets;
 
     const totalLiabilities = currentLiabilitiesList.reduce((sum, a) => sum + a.balance, 0);
     const totalEquityRaw = equityList.reduce((sum, a) => sum + a.balance, 0);
-
-    // Balancing equity adjustment to ensure Assets === Liabilities + Equity
-    const balancedEquity = totalAssets - totalLiabilities;
+    const totalIncome = incomeList.reduce((sum, a) => sum + a.balance, 0);
+    const totalExpense = expenseList.reduce((sum, a) => sum + a.balance, 0);
+    const currentPeriodEarnings = totalIncome - totalExpense;
+    const totalEquity = totalEquityRaw + currentPeriodEarnings;
+    const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
     return {
       asOf: asOfDate || new Date().toISOString().split("T")[0],
@@ -157,7 +155,7 @@ export class AccountsReportsService {
         currentAssets: currentAssetsList.map((a) => ({
           name: a.name,
           code: a.code,
-          amount: a.subcategory === "BANK" ? bankTotal : a.balance,
+          amount: resolveAmount(a),
         })),
         fixedAssets: fixedAssetsList.map((a) => ({
           name: a.name,
@@ -180,11 +178,11 @@ export class AccountsReportsService {
           code: a.code,
           amount: a.balance,
         })),
-        retainedEarnings: balancedEquity - totalEquityRaw,
-        totalEquity: balancedEquity,
+        retainedEarnings: currentPeriodEarnings,
+        totalEquity,
       },
-      totalLiabilitiesAndEquity: totalLiabilities + balancedEquity,
-      isBalanced: Math.abs(totalAssets - (totalLiabilities + balancedEquity)) < 1,
+      totalLiabilitiesAndEquity,
+      isBalanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 1,
     };
   }
 
@@ -201,11 +199,6 @@ export class AccountsReportsService {
       try {
         accounts = await db.account.findMany({
           where: { organizationId: orgId, isActive: true },
-          include: {
-            journalLines: {
-              select: { type: true, amount: true },
-            },
-          },
           orderBy: { code: "asc" },
         });
       } catch (err) {
@@ -217,33 +210,20 @@ export class AccountsReportsService {
     let grandTotalDebit = 0;
     let grandTotalCredit = 0;
 
+    // Account.balance already accumulates all posted JournalLines with normal-balance sign:
+    // ASSET / EXPENSE positive = Debit; LIABILITY / EQUITY / INCOME positive = Credit.
     const rows = accounts.map((acc) => {
-      let debitSum = 0;
-      let creditSum = 0;
-
-      if (Array.isArray(acc.journalLines)) {
-        for (const line of acc.journalLines) {
-          if (line.type === "DEBIT") debitSum += line.amount;
-          else creditSum += line.amount;
-        }
-      }
-
-      // Add base/opening account balance into appropriate column
-      if (acc.type === "ASSET" || acc.type === "EXPENSE") {
-        debitSum += acc.balance;
-      } else {
-        creditSum += acc.balance;
-      }
-
-      // Net column presentation
-      const net = debitSum - creditSum;
+      const bal = Number(acc.balance) || 0;
+      const isDebitNormal = acc.type === "ASSET" || acc.type === "EXPENSE";
       let finalDebit = 0;
       let finalCredit = 0;
 
-      if (net > 0) {
-        finalDebit = net;
+      if (isDebitNormal) {
+        if (bal >= 0) finalDebit = bal;
+        else finalCredit = Math.abs(bal);
       } else {
-        finalCredit = Math.abs(net);
+        if (bal >= 0) finalCredit = bal;
+        else finalDebit = Math.abs(bal);
       }
 
       grandTotalDebit += finalDebit;

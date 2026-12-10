@@ -1,16 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { BookOpenCheck, Plus, Search, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { BookOpenCheck, Plus, Search, Loader2, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 import { cn } from "@/lib/utils";
 
-export default function AccountsJournalsPage() {
+function AccountsJournalsInner() {
+  const searchParams = useSearchParams();
+  const isRecurringTab = searchParams.get("tab") === "recurring";
   const [journals, setJournals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchJournals = async () => {
     setLoading(true);
@@ -27,15 +31,35 @@ export default function AccountsJournalsPage() {
 
   useEffect(() => {
     fetchJournals();
+    const onMutated = () => fetchJournals();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
 
+  const handleDeleteJournal = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm("Reverse GL impact and delete this manual journal entry?")) return;
+    setActionError(null);
+    const res = await fetch(`/api/accounts/journals/${id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setActionError(json.error?.message || "Failed to delete journal entry");
+      return;
+    }
+    fetchJournals();
+  };
+
   const list = Array.isArray(journals) ? journals : [];
-  const filtered = list.filter(
-    (j) =>
+  const filtered = list.filter((j) => {
+    if (isRecurringTab && j.sourceType !== "RECURRING" && !j.reference?.toLowerCase().includes("recur")) {
+      return false;
+    }
+    return (
       j.entryNumber?.toLowerCase().includes(search.toLowerCase()) ||
       (j.reference && j.reference.toLowerCase().includes(search.toLowerCase())) ||
       (j.notes && j.notes.toLowerCase().includes(search.toLowerCase()))
-  );
+    );
+  });
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;
 
@@ -48,11 +72,13 @@ export default function AccountsJournalsPage() {
               <BookOpenCheck className="h-4 w-4" />
             </div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Journal Entries (Double-Entry Vouchers)
+              {isRecurringTab ? "Recurring Journal Templates" : "Journal Entries (Double-Entry Vouchers)"}
             </h1>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Audited financial journal ledger vouchers where Total Debits strictly balance Total Credits.
+            {isRecurringTab
+              ? "Scheduled and recurring adjustment vouchers (prefix reference with RECUR for recurring tracking)."
+              : "Audited financial journal ledger vouchers where Total Debits strictly balance Total Credits."}
           </p>
         </div>
         <button
@@ -63,6 +89,12 @@ export default function AccountsJournalsPage() {
           <span>New Journal Entry</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+          {actionError}
+        </div>
+      )}
 
       <div className="max-w-sm">
         <div className="relative">
@@ -116,6 +148,15 @@ export default function AccountsJournalsPage() {
                     <div className="text-sm font-bold text-slate-900 dark:text-white font-mono">
                       {formatCurrency(j.totalAmount)}
                     </div>
+                    {j.sourceType === "MANUAL" && (
+                      <button
+                        onClick={(e) => handleDeleteJournal(e, j.id)}
+                        className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        title="Reverse & Delete Manual Journal"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {isExpanded ? (
                       <ChevronUp className="h-4 w-4 text-slate-400" />
                     ) : (
@@ -178,5 +219,13 @@ export default function AccountsJournalsPage() {
         onSuccess={fetchJournals}
       />
     </div>
+  );
+}
+
+export default function AccountsJournalsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-xs text-slate-400">Loading Journals...</div>}>
+      <AccountsJournalsInner />
+    </Suspense>
   );
 }

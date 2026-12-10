@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
-    const { displayName, legalName, email, phone, address, taxId, paymentTerms, bankName, bankAccountNumberMasked } = body;
+    const { displayName, legalName, email, phone, address, country, currency, taxId, paymentTerms, bankName, bankAccountNumberMasked } = body;
 
     if (!displayName) return errorResponse("Vendor display name is required", "BAD_REQUEST", 400);
 
@@ -130,6 +130,8 @@ export async function POST(req: NextRequest) {
           email: email || "accounts@vendor.com",
           phone,
           address,
+          country: country || "India",
+          currency: currency || "INR",
           taxId,
           paymentTerms: paymentTerms || "NET_30",
           bankName,

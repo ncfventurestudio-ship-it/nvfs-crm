@@ -292,7 +292,7 @@ export default function ExpensesPage() {
                       )}
                     </td>
                     <td className="px-6 py-4 font-mono font-bold text-white">
-                      ${exp.amount.toLocaleString()} {exp.currency}
+                      {exp.currency === "USD" ? "$" : "₹"}{exp.amount.toLocaleString()} {exp.currency}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${sCfg.color}`}>
@@ -412,7 +412,7 @@ export default function ExpensesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300">Amount ($) *</label>
+                  <label className="block text-xs font-medium text-zinc-300">Amount (₹) *</label>
                   <input
                     type="number"
                     step="0.01"

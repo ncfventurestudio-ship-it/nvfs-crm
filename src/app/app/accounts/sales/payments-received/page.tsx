@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { CreditCard, Plus, Search, Loader2 } from "lucide-react";
+import { CreditCard, Plus, Search, Loader2, RotateCcw } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 
 export default function PaymentsReceivedPage() {
@@ -25,7 +25,21 @@ export default function PaymentsReceivedPage() {
 
   useEffect(() => {
     fetchPayments();
+    const onMutated = () => fetchPayments();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
+
+  const handleReversePayment = async (p: any) => {
+    if (!confirm(`Reverse payment ${p.paymentReference} and restore invoice balance?`)) return;
+    const res = await fetch(`/api/accounts/payments/${p.id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      alert(json.error?.message || "Failed to reverse payment");
+      return;
+    }
+    fetchPayments();
+  };
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;
 
@@ -87,6 +101,7 @@ export default function PaymentsReceivedPage() {
                 <th className="py-3 px-3">Method</th>
                 <th className="py-3 px-3 text-right">Amount Received</th>
                 <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -126,6 +141,15 @@ export default function PaymentsReceivedPage() {
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase">
                         {p.status}
                       </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        onClick={() => handleReversePayment(p)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10"
+                        title="Reverse Payment & Restore Balance"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Reverse
+                      </button>
                     </td>
                   </tr>
                 ))

@@ -36,6 +36,9 @@ export default function AccountsExpensesPage() {
 
   useEffect(() => {
     fetchExpenses();
+    const onMutated = () => fetchExpenses();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;

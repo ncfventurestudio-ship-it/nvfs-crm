@@ -11,6 +11,7 @@ export default function AccountsDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [quickCreateType, setQuickCreateType] = useState<string | null>(null);
+  const [quickCreateInvoiceId, setQuickCreateInvoiceId] = useState<string | undefined>(undefined);
 
   // Track current company/period selection via refs so event listeners have stable references
   const selectedCompanyIdRef = useRef<string>("ALL");
@@ -99,13 +100,20 @@ export default function AccountsDashboardPage() {
       <AccountsDashboardView
         data={data}
         onRefresh={() => fetchDashboardData()}
-        onOpenQuickCreate={(type) => setQuickCreateType(type || "INVOICE")}
+        onOpenQuickCreate={(type, defaultInvoiceId) => {
+          setQuickCreateInvoiceId(defaultInvoiceId);
+          setQuickCreateType(type || "INVOICE");
+        }}
       />
 
       <AccountsQuickCreateModal
         open={quickCreateType !== null}
         type={quickCreateType || "INVOICE"}
-        onClose={() => setQuickCreateType(null)}
+        defaultInvoiceId={quickCreateInvoiceId}
+        onClose={() => {
+          setQuickCreateType(null);
+          setQuickCreateInvoiceId(undefined);
+        }}
         onSuccess={() => fetchDashboardData()}
       />
     </>

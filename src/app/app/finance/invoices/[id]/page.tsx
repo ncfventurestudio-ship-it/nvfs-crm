@@ -300,10 +300,10 @@ export default function InvoiceDetailPage() {
           <div className="text-left sm:text-right space-y-1 text-xs">
             <span className="text-zinc-400">Total Amount Due:</span>
             <span className="text-2xl font-bold text-white block">
-              ${invoice.balance.toLocaleString()} {invoice.currency}
+              {invoice.currency === "USD" ? "$" : "₹"}{invoice.balance.toLocaleString()} {invoice.currency}
             </span>
             <span className="text-zinc-500 block">
-              Original Invoiced Total: ${invoice.total.toLocaleString()}
+              Original Invoiced Total: {invoice.currency === "USD" ? "$" : "₹"}{invoice.total.toLocaleString()}
             </span>
           </div>
         </div>
@@ -410,7 +410,7 @@ export default function InvoiceDetailPage() {
             <div className="flex justify-between pt-2 border-t border-zinc-800 text-sm font-bold">
               <span className="text-zinc-200">Outstanding Balance</span>
               <span className={invoice.balance > 0 ? "text-amber-400" : "text-emerald-400"}>
-                ${invoice.balance.toLocaleString()} {invoice.currency}
+                {invoice.currency === "USD" ? "$" : "₹"}{invoice.balance.toLocaleString()} {invoice.currency}
               </span>
             </div>
           </div>

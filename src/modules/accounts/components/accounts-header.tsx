@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -60,6 +60,26 @@ export function AccountsHeader({
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
+  const closeAllDropdowns = () => {
+    setQuickCreateOpen(false);
+    setPeriodDropdownOpen(false);
+    setCompanyDropdownOpen(false);
+    setProfileDropdownOpen(false);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeAllDropdowns();
+    };
+    const handleClickOutside = () => closeAllDropdowns();
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("click", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("click", handleClickOutside);
+    };
+  }, []);
+
   const { activeCompany, user } = useAuth();
   const companyName = activeCompany?.name || "Apex Technologies";
   const primaryColor = activeCompany?.primaryColor || "#2563eb";
@@ -104,13 +124,17 @@ export function AccountsHeader({
     .map((seg) => seg.replace(/-/g, " "));
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 w-full items-center justify-between border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#090d16]/95 px-5 backdrop-blur-md transition-colors font-sans">
+    <header className="sticky top-0 z-20 flex h-14 w-full min-w-0 items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#090d16]/95 px-3 lg:px-5 backdrop-blur-md transition-colors font-sans">
       {/* Left: Cross-Company Selector & Breadcrumbs */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 min-w-0 shrink-0">
         {/* Company Selector Dropdown (Requirement 5) */}
         <div className="relative" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setCompanyDropdownOpen(!companyDropdownOpen)}
+            onClick={() => {
+              const next = !companyDropdownOpen;
+              closeAllDropdowns();
+              setCompanyDropdownOpen(next);
+            }}
             className="flex items-center gap-2 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 transition-colors shadow-xs"
             title="Switch Accounts Scope across Companies"
           >
@@ -239,7 +263,7 @@ export function AccountsHeader({
       </div>
 
       {/* Center: Search Bar & Quick Create */}
-      <div className="flex items-center gap-2.5 flex-1 max-w-xl justify-center mx-4">
+      <div className="flex items-center gap-2 flex-1 min-w-0 max-w-lg justify-center mx-2">
         {/* Search Bar Input */}
         <div
           onClick={onOpenSearch}
@@ -257,7 +281,11 @@ export function AccountsHeader({
         {/* Accounting Period Selector */}
         <div className="relative" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setPeriodDropdownOpen(!periodDropdownOpen)}
+            onClick={() => {
+              const next = !periodDropdownOpen;
+              closeAllDropdowns();
+              setPeriodDropdownOpen(next);
+            }}
             className="hidden xl:flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700 transition-colors h-8"
           >
             <Calendar className="h-3 w-3 text-slate-400" />
@@ -291,8 +319,12 @@ export function AccountsHeader({
         {/* Quick Create Button matching CRM blue button */}
         <div className="relative" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setQuickCreateOpen(!quickCreateOpen)}
-            className="flex items-center gap-1.5 rounded-md bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors h-8"
+            onClick={() => {
+              const next = !quickCreateOpen;
+              closeAllDropdowns();
+              setQuickCreateOpen(next);
+            }}
+            className="flex items-center gap-1.5 rounded-md bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors h-8 shrink-0"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Create</span>
@@ -334,7 +366,7 @@ export function AccountsHeader({
       </div>
 
       {/* Right: Quick Tools & Signed-In Account Profile */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 shrink-0">
         {/* Theme Toggle */}
         <ThemeToggle />
 
@@ -345,9 +377,13 @@ export function AccountsHeader({
         <NotificationBell />
 
         {/* Signed-In Account User Session Dropdown */}
-        <div className="relative">
+        <div className="relative" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+            onClick={() => {
+              const next = !profileDropdownOpen;
+              closeAllDropdowns();
+              setProfileDropdownOpen(next);
+            }}
             title={`${displayName} (${displayTitle})`}
             aria-label="User profile options"
             className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border-2 border-slate-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all shadow-xs overflow-hidden cursor-pointer group"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Users, Plus, Search, Mail, Phone, MapPin, ChevronRight, Loader2 } from "lucide-react";
+import { Users, Plus, Search, Mail, Phone, MapPin, ChevronRight, Loader2, Trash2 } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 
 export default function AccountsCustomersPage() {
@@ -25,7 +25,21 @@ export default function AccountsCustomersPage() {
 
   useEffect(() => {
     fetchCustomers();
+    const onMutated = () => fetchCustomers();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
+
+  const handleDeleteCustomer = async (c: any) => {
+    if (!confirm(`Delete customer ${c.name}?`)) return;
+    const res = await fetch(`/api/accounts/customers/${c.id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      alert(json.error?.message || "Failed to delete customer");
+      return;
+    }
+    fetchCustomers();
+  };
 
   const list = Array.isArray(customers) ? customers : [];
   const filtered = list.filter(
@@ -90,6 +104,7 @@ export default function AccountsCustomersPage() {
                 <th className="py-3 px-3 text-right">Outstanding</th>
                 <th className="py-3 px-3 text-right">Overdue</th>
                 <th className="py-3 px-4 text-center">Invoices</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -134,6 +149,17 @@ export default function AccountsCustomersPage() {
                     </td>
                     <td className="py-3 px-4 text-center font-mono text-slate-400">
                       {c.invoicesCount}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {c.invoicesCount === 0 && (
+                        <button
+                          onClick={() => handleDeleteCustomer(c)}
+                          className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                          title="Delete Customer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))

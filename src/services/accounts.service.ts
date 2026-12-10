@@ -450,10 +450,13 @@ export class AccountsService {
     const salesInvoices = invoices.filter((i) => i.invoiceType !== "VENDOR_PURCHASE");
     const vendorBills = invoices.filter((i) => i.invoiceType === "VENDOR_PURCHASE");
 
-    // 1. Revenue Calculations (Sales Invoices & Payments Received)
+    // 1. Revenue Calculations (Sales Invoices excluding GST to match P&L)
+    const invoiceNetRevenue = (i: any) =>
+      typeof i.subtotal === "number" ? i.subtotal : Math.max(0, (i.total || 0) - (i.taxAmount || 0));
+
     const currentPeriodRevenue = salesInvoices
       .filter((i) => new Date(i.invoiceDate) >= startOfCurrentMonth && i.status !== "CANCELLED")
-      .reduce((sum, i) => sum + i.total, 0);
+      .reduce((sum, i) => sum + invoiceNetRevenue(i), 0);
 
     const prevPeriodRevenue = salesInvoices
       .filter(
@@ -462,7 +465,7 @@ export class AccountsService {
           new Date(i.invoiceDate) <= endOfPreviousMonth &&
           i.status !== "CANCELLED"
       )
-      .reduce((sum, i) => sum + i.total, 0);
+      .reduce((sum, i) => sum + invoiceNetRevenue(i), 0);
 
     const revenueChange =
       prevPeriodRevenue === 0
@@ -611,12 +614,13 @@ export class AccountsService {
       });
     }
 
-    // 4. Expenses Calculations
-    const currentPeriodExpenses = expenses
+    // 4. Expenses Calculations (only recognized APPROVED or PAID expenses)
+    const recognizedExpenses = expenses.filter((e) => ["APPROVED", "PAID"].includes(e.status));
+    const currentPeriodExpenses = recognizedExpenses
       .filter((e) => new Date(e.date) >= startOfCurrentMonth)
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const prevPeriodExpenses = expenses
+    const prevPeriodExpenses = recognizedExpenses
       .filter(
         (e) =>
           new Date(e.date) >= startOfPreviousMonth &&
@@ -711,12 +715,12 @@ export class AccountsService {
           const invDate = new Date(inv.invoiceDate);
           return invDate >= mStart && invDate <= mEnd && inv.status !== "CANCELLED";
         })
-        .reduce((sum, inv) => sum + inv.total, 0);
+        .reduce((sum, inv) => sum + invoiceNetRevenue(inv), 0);
 
-      const mExpenses = expenses
+      const mExpenses = recognizedExpenses
         .filter((exp) => {
           const expDate = new Date(exp.date);
-          return expDate >= mStart && expDate <= mEnd && exp.status !== "REJECTED";
+          return expDate >= mStart && expDate <= mEnd;
         })
         .reduce((sum, exp) => sum + exp.amount, 0);
 
@@ -749,11 +753,10 @@ export class AccountsService {
       });
     }
 
-    // 10. Expense Breakdown by Category
+    // 10. Expense Breakdown by Category (recognized expenses only)
     const categoryMap = new Map<string, number>();
     let totalCategorizedExpenses = 0;
-    for (const exp of expenses) {
-      if (exp.status === "REJECTED") continue;
+    for (const exp of recognizedExpenses) {
       const cat = exp.category || "General Office";
       categoryMap.set(cat, (categoryMap.get(cat) || 0) + exp.amount);
       totalCategorizedExpenses += exp.amount;
@@ -786,18 +789,20 @@ export class AccountsService {
     }
 
     for (const exp of expenses.slice(0, 8)) {
+      const isPaid = exp.status === "PAID";
+      const isApproved = exp.status === "APPROVED";
       recentTxns.push({
         id: exp.id,
         date: exp.date.toISOString().split("T")[0],
-        type: "Expense Disbursed",
+        type: isPaid ? "Expense Disbursed" : isApproved ? "Expense Approved" : "Expense Claim",
         reference: exp.expenseNumber,
         partyName: exp.employee ? `${exp.employee.firstName} ${exp.employee.lastName}` : exp.category,
         companyName,
         companyCode,
         companyId: orgId,
         amount: exp.amount,
-        direction: "OUTFLOW",
-        paymentMethod: exp.paymentMethod || "Corporate Transfer",
+        direction: isPaid ? "OUTFLOW" : "NEUTRAL",
+        paymentMethod: exp.paymentMethod || (isPaid ? "Corporate Transfer" : "Pending Approval"),
         status: exp.status,
       });
     }
@@ -2085,110 +2090,150 @@ export class AccountsService {
 
     const newPaidAmount = invoice.paidAmount + amount;
     const newBalance = Math.max(0, invoice.total - newPaidAmount);
-    const newStatus = newBalance === 0 ? "PAID" : "PARTIALLY_PAID";
-
+    const newStatus = newBalance <= 0.01 ? "PAID" : "PARTIALLY_PAID";
     const paymentRef = data.reference || `PAY-${Date.now().toString().slice(-6)}`;
+    const payDateObj = data.paymentDate ? new Date(data.paymentDate) : new Date();
 
-    // 1. Create Payment record
-    const payment = await db.payment.create({
-      data: {
-        organizationId: orgId,
-        paymentReference: paymentRef,
-        invoiceId: invoice.id,
-        clientId: invoice.clientId,
-        amount,
-        currency: invoice.currency,
-        paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
-        paymentMethod: data.paymentMethod,
-        transactionRef: data.reference,
-        notes: data.notes,
-        status: "COMPLETED",
-        recordedById: user.employee?.id || "",
-      },
-    });
-
-    // 2. Update Invoice
-    await db.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        paidAmount: newPaidAmount,
-        balance: newBalance,
-        status: newStatus,
-      },
-    });
-
-    // 3. Post Double-Entry Journal: Dr. Bank / Cr. Accounts Receivable
-    const bankAcc =
-      (bankAccountAcc?.accountId
-        ? await db.account.findFirst({ where: { id: bankAccountAcc.accountId, organizationId: orgId } })
-        : null) ||
-      (await db.account.findFirst({ where: { organizationId: orgId, code: "1030" } })) ||
-      (await db.account.findFirst({ where: { organizationId: orgId, subcategory: "BANK" } }));
-
-    const arAcc =
-      (await db.account.findFirst({ where: { organizationId: orgId, code: "1100" } })) ||
-      (await db.account.findFirst({ where: { organizationId: orgId, type: "ASSET" } }));
-
-    if (bankAcc && arAcc) {
-      const journalNumber = `JRN-${Date.now().toString().slice(-6)}`;
-      await db.journalEntry.create({
+    const payment = await db.$transaction(async (tx) => {
+      // 1. Create Payment record
+      const createdPayment = await tx.payment.create({
         data: {
           organizationId: orgId,
-          entryNumber: journalNumber,
-          reference: `Payment for ${invoice.invoiceNumber}`,
-          sourceType: "PAYMENT",
-          sourceId: payment.id,
-          totalAmount: amount,
-          status: "POSTED",
-          lines: {
-            create: [
-              {
-                accountId: bankAcc.id,
-                type: "DEBIT",
-                amount,
-                description: `Payment received from ${invoice.client?.name || "Client"}`,
-                entityType: "CLIENT",
-                entityId: invoice.clientId || undefined,
-              },
-              {
-                accountId: arAcc.id,
-                type: "CREDIT",
-                amount,
-                description: `Settlement for Invoice #${invoice.invoiceNumber}`,
-                entityType: "CLIENT",
-                entityId: invoice.clientId || undefined,
-              },
-            ],
-          },
+          paymentReference: paymentRef,
+          invoiceId: invoice.id,
+          clientId: invoice.clientId,
+          amount,
+          currency: invoice.currency,
+          paymentDate: payDateObj,
+          paymentMethod: data.paymentMethod,
+          transactionRef: data.reference,
+          notes: data.notes,
+          status: "COMPLETED",
+          recordedById: user.employee?.id || "",
         },
       });
 
-      // Update Bank balance
-      await db.account.update({
-        where: { id: bankAcc.id },
-        data: { balance: { increment: amount } },
+      // 2. Update Invoice
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: newPaidAmount,
+          balance: newBalance <= 0.01 ? 0 : newBalance,
+          status: newStatus,
+        },
       });
-      if (bankAccountAcc) {
-        await db.bankAccount.update({
-          where: { id: bankAccountAcc.id },
+
+      // 3. Resolve Bank GL Account & BankAccount record
+      const bankAcc =
+        (bankAccountAcc?.accountId
+          ? await tx.account.findFirst({ where: { id: bankAccountAcc.accountId, organizationId: orgId } })
+          : null) ||
+        (await tx.account.findFirst({ where: { organizationId: orgId, code: "1030" } })) ||
+        (await tx.account.findFirst({ where: { organizationId: orgId, subcategory: "BANK" } }));
+
+      const resolvedBankAccountId =
+        bankAccountAcc?.id ||
+        (bankAcc
+          ? (
+              await tx.bankAccount.findFirst({
+                where: { organizationId: orgId, accountId: bankAcc.id },
+                select: { id: true },
+              })
+            )?.id
+          : undefined) ||
+        (
+          await tx.bankAccount.findFirst({
+            where: { organizationId: orgId, isDefault: true },
+            select: { id: true },
+          })
+        )?.id;
+
+      const arAcc =
+        (await tx.account.findFirst({ where: { organizationId: orgId, code: "1100" } })) ||
+        (await tx.account.findFirst({ where: { organizationId: orgId, type: "ASSET" } }));
+
+      if (bankAcc && arAcc) {
+        const journalNumber = `JRN-${Date.now().toString().slice(-6)}`;
+        await tx.journalEntry.create({
+          data: {
+            organizationId: orgId,
+            entryNumber: journalNumber,
+            date: payDateObj,
+            reference: `Payment for ${invoice.invoiceNumber}`,
+            sourceType: "PAYMENT",
+            sourceId: createdPayment.id,
+            totalAmount: amount,
+            status: "POSTED",
+            createdById: user.employee?.id || user.id,
+            lines: {
+              create: [
+                {
+                  accountId: bankAcc.id,
+                  type: "DEBIT",
+                  amount,
+                  description: `Payment received from ${invoice.client?.name || "Client"}`,
+                  entityType: "CLIENT",
+                  entityId: invoice.clientId || undefined,
+                },
+                {
+                  accountId: arAcc.id,
+                  type: "CREDIT",
+                  amount,
+                  description: `Settlement for Invoice #${invoice.invoiceNumber}`,
+                  entityType: "CLIENT",
+                  entityId: invoice.clientId || undefined,
+                },
+              ],
+            },
+          },
+        });
+
+        // Update Bank GL balance (+) and AR GL balance (-)
+        await tx.account.update({
+          where: { id: bankAcc.id },
+          data: { balance: { increment: amount } },
+        });
+        await tx.account.update({
+          where: { id: arAcc.id },
+          data: { balance: { decrement: amount } },
+        });
+      }
+
+      if (resolvedBankAccountId) {
+        await tx.bankAccount.update({
+          where: { id: resolvedBankAccountId },
           data: {
             currentBalance: { increment: amount },
             availableBalance: { increment: amount },
           },
         });
+        await tx.bankTransaction.create({
+          data: {
+            bankAccountId: resolvedBankAccountId,
+            date: payDateObj,
+            type: "DEPOSIT",
+            amount,
+            payeeOrPayer: invoice.client?.name || "Customer Payment",
+            reference: paymentRef,
+            description: `Receipt for Invoice #${invoice.invoiceNumber}`,
+            status: "UNRECONCILED",
+          },
+        });
       }
-    }
 
-    // 4. Record Audit Log
-    await db.auditLog.create({
-      data: {
-        organizationId: orgId,
-        actorId: user.id,
-        action: "PAYMENT_RECORDED",
-        entity: "Payment",
-        entityId: payment.id,
-        newValue: JSON.stringify({ amount, invoiceNumber: invoice.invoiceNumber }),
-      },
+      // 4. Record Audit Log
+      await tx.auditLog.create({
+        data: {
+          organizationId: orgId,
+          actorId: user.id,
+          action: "PAYMENT_RECORDED",
+          entity: "Payment",
+          entityId: createdPayment.id,
+          newValue: JSON.stringify({ amount, invoiceNumber: invoice.invoiceNumber }),
+        },
+      });
+
+      return createdPayment;
     });
 
     return payment;

@@ -185,7 +185,7 @@ export default function FinanceOverviewPage() {
           </div>
           <div className="mt-3">
             <span className="text-2xl font-bold text-amber-400 tracking-tight">
-              ${(kpis?.accountsReceivable || 0).toLocaleString()}
+              ₹{(kpis?.accountsReceivable || 0).toLocaleString()}
             </span>
             <span className="text-xs text-zinc-500 block mt-0.5">
               {kpis?.outstandingInvoicesCount || 0} open invoices ({kpis?.overdueInvoicesCount || 0} overdue)

@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
-    const { name, email, phone, address, city, state, postalCode, taxId } = body;
+    const { name, email, phone, address, city, state, country, postalCode, taxId } = body;
 
     if (!name) return errorResponse("Customer name is required", "BAD_REQUEST", 400);
 
@@ -131,6 +131,7 @@ export async function POST(req: NextRequest) {
           address,
           city,
           state,
+          country: country || "India",
           postalCode,
           taxId,
           status: "ACTIVE",

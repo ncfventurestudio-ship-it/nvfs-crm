@@ -522,7 +522,7 @@ export function Sidebar() {
                 border: `1px solid ${primaryColor}35`,
               }}
             >
-              {currentUser?.roleName || "Active"}
+              {currentUser?.employee?.designation || currentUser?.roleName || "Active"}
             </span>
           </div>
         )}

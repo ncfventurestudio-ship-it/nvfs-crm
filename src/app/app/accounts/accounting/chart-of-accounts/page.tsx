@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { BookOpenCheck, Plus, Search, Filter, Loader2, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { BookOpenCheck, Plus, Search, Filter, Loader2, ArrowUpRight, ArrowDownRight, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function ChartOfAccountsPage() {
@@ -10,6 +10,7 @@ export default function ChartOfAccountsPage() {
   const [selectedType, setSelectedType] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [form, setForm] = useState({
     code: "",
     name: "",
@@ -34,23 +35,41 @@ export default function ChartOfAccountsPage() {
 
   useEffect(() => {
     fetchAccounts();
+    const onMutated = () => fetchAccounts();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
       const res = await fetch("/api/accounts/chart-of-accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (res.ok) {
+      const json = await res.json();
+      if (res.ok && json.success) {
         setModalOpen(false);
         fetchAccounts();
+      } else {
+        setModalError(json.error?.message || "Failed to create account");
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setModalError(err.message || "Network error");
     }
+  };
+
+  const handleDeleteAccount = async (id: string) => {
+    if (!confirm("Delete this custom GL account?")) return;
+    const res = await fetch(`/api/accounts/chart-of-accounts/${id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      alert(json.error?.message || "Cannot delete account");
+      return;
+    }
+    fetchAccounts();
   };
 
   const filtered = accounts.filter((a) => {
@@ -186,7 +205,18 @@ export default function ChartOfAccountsPage() {
                       {formatCurrency(acc.balance)}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span className="text-[10px] text-emerald-400 font-medium">Active</span>
+                      <div className="inline-flex items-center gap-2">
+                        <span className="text-[10px] text-emerald-400 font-medium">Active</span>
+                        {!acc.isSystem && (
+                          <button
+                            onClick={() => handleDeleteAccount(acc.id)}
+                            className="p-1 rounded text-slate-400 hover:text-rose-400"
+                            title="Delete custom account"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -203,6 +233,11 @@ export default function ChartOfAccountsPage() {
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
               Add New General Ledger Account
             </h3>
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={handleCreate} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1">Account Code *</label>

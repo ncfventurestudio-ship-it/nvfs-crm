@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 interface QuickCreateModalProps {
   open: boolean;
   type: string;
+  defaultInvoiceId?: string;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -27,6 +28,7 @@ interface QuickCreateModalProps {
 export function AccountsQuickCreateModal({
   open,
   type,
+  defaultInvoiceId,
   onClose,
   onSuccess,
 }: QuickCreateModalProps) {
@@ -57,17 +59,32 @@ export function AccountsQuickCreateModal({
       fetch("/api/accounts/vendors").then((r) => r.json()),
       fetch("/api/accounts/banking").then((r) => r.json()),
       fetch("/api/accounts/invoices").then((r) => r.json()),
+      fetch("/api/accounts/bills").then((r) => r.json()),
       fetch("/api/accounts/chart-of-accounts").then((r) => r.json()),
     ])
-      .then(([cRes, vRes, bRes, iRes, glRes]) => {
+      .then(([cRes, vRes, bRes, iRes, billRes, glRes]) => {
         if (cRes.success) setCustomers(cRes.data || []);
         if (vRes.success) setVendors(vRes.data || []);
         if (bRes.success) setBankAccounts(bRes.data || []);
-        if (iRes.success) setInvoices(iRes.data || []);
+        const combinedPayablesAndReceivables = [
+          ...(iRes.success ? iRes.data || [] : []),
+          ...(billRes.success ? billRes.data || [] : []),
+        ];
+        setInvoices(combinedPayablesAndReceivables);
+        if (defaultInvoiceId) {
+          const matched = combinedPayablesAndReceivables.find((item) => item.id === defaultInvoiceId);
+          if (matched) {
+            setPaymentForm((prev) => ({
+              ...prev,
+              invoiceId: matched.id,
+              amount: matched.balance ?? matched.total ?? 0,
+            }));
+          }
+        }
         if (glRes.success) setGlAccounts(glRes.data || []);
       })
       .catch((err) => console.error("Error loading auxiliary data:", err));
-  }, [open]);
+  }, [open, defaultInvoiceId]);
 
   // Form states
   const [invoiceForm, setInvoiceForm] = useState({
@@ -98,11 +115,11 @@ export function AccountsQuickCreateModal({
   });
 
   const [expenseForm, setExpenseForm] = useState({
-    category: "OFFICE_RENT",
-    amount: 15000,
+    category: "OFFICE_SUPPLIES",
+    amount: 1500,
     date: new Date().toISOString().split("T")[0],
-    description: "Monthly Office Workspace",
-    paymentMethod: "BANK_TRANSFER",
+    description: "Office supplies and operational expense",
+    receiptUrl: "",
   });
 
   const [journalForm, setJournalForm] = useState({
@@ -131,6 +148,7 @@ export function AccountsQuickCreateModal({
     address: "",
     city: "Mumbai",
     state: "Maharashtra",
+    country: "India",
     taxId: "",
   });
 
@@ -140,6 +158,8 @@ export function AccountsQuickCreateModal({
     email: "",
     phone: "",
     address: "",
+    country: "India",
+    currency: "INR",
     taxId: "",
     paymentTerms: "NET_30",
   });
@@ -359,6 +379,46 @@ export function AccountsQuickCreateModal({
     }
   };
 
+  const handleCreateExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(expenseForm.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setError("Please enter a valid positive expense amount");
+      return;
+    }
+    if (!expenseForm.description || expenseForm.description.trim().length < 2) {
+      setError("Please provide a brief description");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/finance/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: expenseForm.category,
+          amount: amt,
+          currency: "INR",
+          date: expenseForm.date,
+          description: expenseForm.description.trim(),
+          receiptUrl: expenseForm.receiptUrl.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || "Failed to record expense");
+      setSuccessMsg(`Expense claim submitted: ${json.data?.expenseNumber || "Recorded"}`);
+      setTimeout(() => {
+        onSuccess?.();
+        onClose();
+      }, 1200);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
       <div className="relative w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -384,6 +444,7 @@ export function AccountsQuickCreateModal({
             { id: "INVOICE", label: "Invoice", icon: FileText },
             { id: "BILL", label: "Bill", icon: Receipt },
             { id: "PAYMENT", label: "Payment", icon: CreditCard },
+            { id: "EXPENSE", label: "Expense", icon: Receipt },
             { id: "JOURNAL", label: "Journal", icon: BookOpenCheck },
             { id: "TRANSFER", label: "Transfer", icon: ArrowRightLeft },
             { id: "CUSTOMER", label: "Customer", icon: Users },
@@ -476,9 +537,26 @@ export function AccountsQuickCreateModal({
 
               {/* Line Items */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Line Items (Auto-calculated GST)
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Line Items (Auto-calculated GST)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInvoiceForm({
+                        ...invoiceForm,
+                        items: [
+                          ...invoiceForm.items,
+                          { description: "", quantity: 1, unitPrice: 0, taxRate: 18 },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    <Plus className="h-3 w-3" /> Add Line Item
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {invoiceForm.items.map((item, idx) => (
                     <div key={idx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
@@ -495,22 +573,26 @@ export function AccountsQuickCreateModal({
                       />
                       <input
                         type="number"
+                        min={1}
+                        step="any"
                         placeholder="Qty"
                         value={item.quantity}
                         onChange={(e) => {
                           const next = [...invoiceForm.items];
-                          next[idx].quantity = Number(e.target.value);
+                          next[idx].quantity = Math.max(0, Number(e.target.value));
                           setInvoiceForm({ ...invoiceForm, items: next });
                         }}
                         className="w-16 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right"
                       />
                       <input
                         type="number"
+                        min={0}
+                        step="any"
                         placeholder="Price"
                         value={item.unitPrice}
                         onChange={(e) => {
                           const next = [...invoiceForm.items];
-                          next[idx].unitPrice = Number(e.target.value);
+                          next[idx].unitPrice = Math.max(0, Number(e.target.value));
                           setInvoiceForm({ ...invoiceForm, items: next });
                         }}
                         className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right"
@@ -530,8 +612,23 @@ export function AccountsQuickCreateModal({
                         <option value={0}>GST 0%</option>
                       </select>
                       <span className="w-24 text-right text-xs font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
-                        ₹{(item.quantity * item.unitPrice * (1 + item.taxRate / 100)).toLocaleString("en-IN")}
+                        ₹{(Math.max(0, item.quantity) * Math.max(0, item.unitPrice) * (1 + item.taxRate / 100)).toLocaleString("en-IN")}
                       </span>
+                      {invoiceForm.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInvoiceForm({
+                              ...invoiceForm,
+                              items: invoiceForm.items.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                          title="Remove line"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -597,49 +694,98 @@ export function AccountsQuickCreateModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Line Items
-                </label>
-                {billForm.items.map((item, idx) => (
-                  <div key={idx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                    <input
-                      type="text"
-                      placeholder="Item description"
-                      value={item.description}
-                      onChange={(e) => {
-                        const next = [...billForm.items];
-                        next[idx].description = e.target.value;
-                        setBillForm({ ...billForm, items: next });
-                      }}
-                      className="flex-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Price"
-                      value={item.unitPrice}
-                      onChange={(e) => {
-                        const next = [...billForm.items];
-                        next[idx].unitPrice = Number(e.target.value);
-                        setBillForm({ ...billForm, items: next });
-                      }}
-                      className="w-28 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right"
-                    />
-                    <select
-                      value={item.taxRate}
-                      onChange={(e) => {
-                        const next = [...billForm.items];
-                        next[idx].taxRate = Number(e.target.value);
-                        setBillForm({ ...billForm, items: next });
-                      }}
-                      className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white"
-                    >
-                      <option value={18}>GST 18%</option>
-                      <option value={12}>GST 12%</option>
-                      <option value={5}>GST 5%</option>
-                      <option value={0}>GST 0%</option>
-                    </select>
-                  </div>
-                ))}
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Line Items
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBillForm({
+                        ...billForm,
+                        items: [...billForm.items, { description: "", quantity: 1, unitPrice: 0, taxRate: 18 }],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    <Plus className="h-3 w-3" /> Add Line Item
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {billForm.items.map((item, idx) => (
+                    <div key={idx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                      <input
+                        type="text"
+                        placeholder="Item description"
+                        value={item.description}
+                        onChange={(e) => {
+                          const next = [...billForm.items];
+                          next[idx].description = e.target.value;
+                          setBillForm({ ...billForm, items: next });
+                        }}
+                        className="flex-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        step="any"
+                        placeholder="Qty"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const next = [...billForm.items];
+                          next[idx].quantity = Math.max(0, Number(e.target.value));
+                          setBillForm({ ...billForm, items: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="Price"
+                        value={item.unitPrice}
+                        onChange={(e) => {
+                          const next = [...billForm.items];
+                          next[idx].unitPrice = Math.max(0, Number(e.target.value));
+                          setBillForm({ ...billForm, items: next });
+                        }}
+                        className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right"
+                      />
+                      <select
+                        value={item.taxRate}
+                        onChange={(e) => {
+                          const next = [...billForm.items];
+                          next[idx].taxRate = Number(e.target.value);
+                          setBillForm({ ...billForm, items: next });
+                        }}
+                        className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value={18}>GST 18%</option>
+                        <option value={12}>GST 12%</option>
+                        <option value={5}>GST 5%</option>
+                        <option value={0}>GST 0%</option>
+                      </select>
+                      <span className="w-24 text-right text-xs font-semibold text-amber-600 dark:text-amber-400 font-mono">
+                        ₹{(Math.max(0, item.quantity) * Math.max(0, item.unitPrice) * (1 + item.taxRate / 100)).toLocaleString("en-IN")}
+                      </span>
+                      {billForm.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBillForm({
+                              ...billForm,
+                              items: billForm.items.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                          title="Remove line"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="pt-2 flex justify-end">
@@ -677,12 +823,17 @@ export function AccountsQuickCreateModal({
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
                   >
                     <option value="">Select Invoice / Bill to settle...</option>
-                    {invoices.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.invoiceNumber} • {inv.client?.name || inv.vendor?.displayName} • Balance: ₹
-                        {inv.balance?.toLocaleString("en-IN")} ({inv.status})
-                      </option>
-                    ))}
+                    {invoices
+                      .filter((inv) => (inv.balance ?? inv.total ?? 0) > 0 && inv.status !== "CANCELLED")
+                      .map((inv) => {
+                        const isBill = inv.invoiceType === "VENDOR_PURCHASE";
+                        return (
+                          <option key={inv.id} value={inv.id}>
+                            [{isBill ? "Bill" : "Invoice"}] {inv.invoiceNumber} • {inv.client?.name || inv.vendor?.displayName || "Party"} • Balance: ₹
+                            {(inv.balance ?? 0).toLocaleString("en-IN")} ({inv.status})
+                          </option>
+                        );
+                      })}
                   </select>
                 </div>
                 <div>
@@ -691,6 +842,8 @@ export function AccountsQuickCreateModal({
                   </label>
                   <input
                     type="number"
+                    min={0.01}
+                    step="any"
                     value={paymentForm.amount}
                     onChange={(e) => setPaymentForm({ ...paymentForm, amount: Number(e.target.value) })}
                     required
@@ -757,6 +910,95 @@ export function AccountsQuickCreateModal({
             </form>
           )}
 
+          {/* TAB: EXPENSE */}
+          {activeTab === "EXPENSE" && (
+            <form onSubmit={handleCreateExpense} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Category *
+                  </label>
+                  <select
+                    value={expenseForm.category}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="TRAVEL">Travel</option>
+                    <option value="SOFTWARE_SUBSCRIPTION">Software Subscription</option>
+                    <option value="HARDWARE_EQUIPMENT">Hardware & Equipment</option>
+                    <option value="OFFICE_SUPPLIES">Office Supplies</option>
+                    <option value="MARKETING">Marketing</option>
+                    <option value="MEALS_ENTERTAINMENT">Meals & Entertainment</option>
+                    <option value="CONSULTING">Consulting</option>
+                    <option value="UTILITIES">Utilities</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="any"
+                    required
+                    value={expenseForm.amount}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, amount: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Expense Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={expenseForm.date}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, date: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Description *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={expenseForm.description}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })}
+                  placeholder="Business justification and breakdown..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Receipt URL (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={expenseForm.receiptUrl}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, receiptUrl: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-xs font-semibold text-white shadow-md transition-colors"
+                >
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Submit Expense Claim
+                </button>
+              </div>
+            </form>
+          )}
+
           {/* TAB 4: JOURNAL ENTRY */}
           {activeTab === "JOURNAL" && (
             <form onSubmit={handleCreateJournal} className="space-y-4">
@@ -788,9 +1030,26 @@ export function AccountsQuickCreateModal({
 
               {/* Journal Lines */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Double-Entry Lines (Total Debit must equal Total Credit)
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Double-Entry Lines (Total Debit must equal Total Credit)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJournalForm({
+                        ...journalForm,
+                        lines: [
+                          ...journalForm.lines,
+                          { accountId: "", type: "DEBIT", amount: 0, description: "" },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    <Plus className="h-3 w-3" /> Add Line
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {journalForm.lines.map((line, idx) => (
                     <div key={idx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
@@ -825,15 +1084,32 @@ export function AccountsQuickCreateModal({
                       </select>
                       <input
                         type="number"
+                        min={0.01}
+                        step="any"
                         placeholder="Amount"
                         value={line.amount}
                         onChange={(e) => {
                           const next = [...journalForm.lines];
-                          next[idx].amount = Number(e.target.value);
+                          next[idx].amount = Math.max(0, Number(e.target.value));
                           setJournalForm({ ...journalForm, lines: next });
                         }}
                         className="w-28 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-white text-right font-mono"
                       />
+                      {journalForm.lines.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setJournalForm({
+                              ...journalForm,
+                              lines: journalForm.lines.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                          title="Remove line"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

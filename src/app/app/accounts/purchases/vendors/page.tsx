@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Briefcase, Plus, Search, Loader2 } from "lucide-react";
+import { Briefcase, Plus, Search, Loader2, Trash2 } from "lucide-react";
 import { AccountsQuickCreateModal } from "@/modules/accounts/components/accounts-quick-create-modal";
 
 export default function AccountsVendorsPage() {
@@ -25,7 +25,21 @@ export default function AccountsVendorsPage() {
 
   useEffect(() => {
     fetchVendors();
+    const onMutated = () => fetchVendors();
+    window.addEventListener("accounts-data-mutated", onMutated);
+    return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
+
+  const handleDeleteVendor = async (v: any) => {
+    if (!confirm(`Delete vendor ${v.displayName}?`)) return;
+    const res = await fetch(`/api/accounts/vendors/${v.id}`, { method: "DELETE" });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      alert(json.error?.message || "Failed to delete vendor");
+      return;
+    }
+    fetchVendors();
+  };
 
   const list = Array.isArray(vendors) ? vendors : [];
   const filtered = list.filter(
@@ -89,6 +103,7 @@ export default function AccountsVendorsPage() {
                 <th className="py-3 px-3 text-right">Outstanding</th>
                 <th className="py-3 px-3 text-right">Overdue</th>
                 <th className="py-3 px-4 text-center">Bills</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -136,6 +151,17 @@ export default function AccountsVendorsPage() {
                     </td>
                     <td className="py-3 px-4 text-center font-mono text-slate-400">
                       {v.billsCount}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {v.billsCount === 0 && (
+                        <button
+                          onClick={() => handleDeleteVendor(v)}
+                          className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                          title="Delete Vendor"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))

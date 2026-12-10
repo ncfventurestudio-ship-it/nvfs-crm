@@ -46,6 +46,7 @@ interface PayablesData {
 
 export default function AccountsPayablePage() {
   const [data, setData] = useState<PayablesData | null>(null);
+  const [vendorBills, setVendorBills] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"expenses" | "payroll" | "vendors">("expenses");
 
@@ -53,10 +54,17 @@ export default function AccountsPayablePage() {
     async function loadPayables() {
       try {
         setLoading(true);
-        const res = await fetch("/api/finance/payables");
-        if (res.ok) {
-          const json = await res.json();
+        const [payRes, billsRes] = await Promise.all([
+          fetch("/api/finance/payables"),
+          fetch("/api/accounts/bills"),
+        ]);
+        if (payRes.ok) {
+          const json = await payRes.json();
           setData(json.data);
+        }
+        if (billsRes.ok) {
+          const bJson = await billsRes.json();
+          setVendorBills((bJson.data || []).filter((b: any) => b.balance > 0 && b.status !== "CANCELLED"));
         }
       } catch (err) {
         console.error("Failed to load payables:", err);
@@ -164,7 +172,7 @@ export default function AccountsPayablePage() {
               : "text-zinc-400 hover:text-zinc-200"
           }`}
         >
-          Vendor & Purchase Orders (Architecture Slot)
+          Vendor Bills ({vendorBills.length})
         </button>
       </div>
 
@@ -286,19 +294,62 @@ export default function AccountsPayablePage() {
         </div>
       )}
 
-      {/* Tab 3: Future Vendor Architecture Slot */}
+      {/* Tab 3: Live Vendor Bills Payable */}
       {activeTab === "vendors" && (
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-8 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400 mb-4">
-            <Package className="h-6 w-6" />
-          </div>
-          <h3 className="text-lg font-bold text-white">Vendor Invoicing & Purchase Order Reconciliation</h3>
-          <p className="text-xs text-zinc-400 max-w-lg mx-auto mt-2 leading-relaxed">
-            The Accounts Payable foundation is architected to seamlessly integrate with the upcoming Operations, Vendor & Purchase Order module. In accordance with architectural boundaries, vendor models are reserved for future blocks without duplicating supplier records.
-          </p>
-          <div className="mt-6 inline-flex items-center gap-2 rounded-lg bg-zinc-800/80 border border-zinc-700 px-3.5 py-1.5 text-xs font-medium text-zinc-300">
-            <Clock className="h-3.5 w-3.5 text-indigo-400" /> Scheduled for Operations & Procurement Module
-          </div>
+        <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/50">
+          <table className="min-w-full divide-y divide-zinc-800 text-left text-sm">
+            <thead className="bg-zinc-950/60 text-xs uppercase font-semibold tracking-wider text-zinc-400">
+              <tr>
+                <th className="px-6 py-4">Bill #</th>
+                <th className="px-6 py-4">Vendor</th>
+                <th className="px-6 py-4">Due Date</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4">Balance Due</th>
+                <th className="px-6 py-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-zinc-500">
+                    Loading vendor bills...
+                  </td>
+                </tr>
+              ) : vendorBills.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-zinc-500">
+                    No open vendor bills awaiting disbursement.
+                  </td>
+                </tr>
+              ) : (
+                vendorBills.map((b) => (
+                  <tr key={b.id} className="hover:bg-zinc-800/30 transition-colors">
+                    <td className="px-6 py-4 font-mono font-medium text-white">{b.invoiceNumber}</td>
+                    <td className="px-6 py-4">{b.vendor?.displayName || "Vendor"}</td>
+                    <td className="px-6 py-4 font-mono text-xs text-zinc-400">
+                      {new Date(b.dueDate).toLocaleDateString("en-IN")}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-xs font-semibold text-amber-400">
+                        {b.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono font-bold text-amber-400">
+                      ₹{(b.balance || 0).toLocaleString("en-IN")}
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <Link
+                        href="/app/accounts/purchases/bills"
+                        className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+                      >
+                        Disburse <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

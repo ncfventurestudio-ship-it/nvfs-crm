@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
         include: {
           client: { select: { id: true, name: true } },
           vendor: { select: { id: true, displayName: true } },
-          invoice: { select: { id: true, invoiceNumber: true, total: true, balance: true } },
+          invoice: { select: { id: true, invoiceNumber: true, invoiceType: true, total: true, balance: true } },
         },
         orderBy: { paymentDate: "desc" },
       });
@@ -146,11 +146,33 @@ export async function POST(req: NextRequest) {
         }
         const newPaidAmount = invoice.paidAmount + numericAmount;
         const newBalance = Math.max(0, invoice.total - newPaidAmount);
-        const newStatus = newBalance === 0 ? "PAID" : "PARTIALLY_PAID";
+        const newStatus = newBalance <= 0.01 ? "PAID" : "PARTIALLY_PAID";
         const paymentRef = reference || `PAY-VEN-${Date.now().toString().slice(-6)}`;
+        const payDateObj = paymentDate ? new Date(paymentDate) : new Date();
 
-        const [payment] = await db.$transaction([
-          db.payment.create({
+        const payment = await db.$transaction(async (tx) => {
+          let bankAccountRecord: { id: string; accountId: string | null; accountName: string } | null = null;
+          if (bankAccountId) {
+            bankAccountRecord = await tx.bankAccount.findFirst({
+              where: { id: bankAccountId, organizationId: orgId },
+              select: { id: true, accountId: true, accountName: true },
+            });
+            if (!bankAccountRecord) {
+              throw new Error("Forbidden: Bank account does not belong to current organization");
+            }
+          } else {
+            bankAccountRecord =
+              (await tx.bankAccount.findFirst({
+                where: { organizationId: orgId, isDefault: true },
+                select: { id: true, accountId: true, accountName: true },
+              })) ||
+              (await tx.bankAccount.findFirst({
+                where: { organizationId: orgId },
+                select: { id: true, accountId: true, accountName: true },
+              }));
+          }
+
+          const createdPayment = await tx.payment.create({
             data: {
               organizationId: orgId,
               paymentReference: paymentRef,
@@ -158,23 +180,105 @@ export async function POST(req: NextRequest) {
               vendorId: invoice.vendorId,
               amount: numericAmount,
               currency: invoice.currency,
-              paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+              paymentDate: payDateObj,
               paymentMethod: paymentMethod || "BANK_TRANSFER",
               transactionRef: reference,
               notes,
               status: "COMPLETED",
               recordedById: user.employee?.id || "",
             },
-          }),
-          db.invoice.update({
+          });
+
+          await tx.invoice.update({
             where: { id: invoice.id },
             data: {
               paidAmount: newPaidAmount,
-              balance: newBalance,
+              balance: newBalance <= 0.01 ? 0 : newBalance,
               status: newStatus,
             },
-          }),
-        ]);
+          });
+
+          const bankGlAcc =
+            (bankAccountRecord?.accountId
+              ? await tx.account.findFirst({ where: { id: bankAccountRecord.accountId, organizationId: orgId } })
+              : null) ||
+            (await tx.account.findFirst({ where: { organizationId: orgId, code: "1030" } })) ||
+            (await tx.account.findFirst({ where: { organizationId: orgId, subcategory: "BANK" } }));
+
+          const apAcc =
+            (await tx.account.findFirst({ where: { organizationId: orgId, code: "2010" } })) ||
+            (await tx.account.findFirst({ where: { organizationId: orgId, type: "LIABILITY" } }));
+
+          if (bankGlAcc && apAcc) {
+            await tx.journalEntry.create({
+              data: {
+                organizationId: orgId,
+                entryNumber: `JRN-${Date.now().toString().slice(-6)}`,
+                date: payDateObj,
+                reference: `Bill Payment ${invoice.invoiceNumber}`,
+                sourceType: "PAYMENT",
+                sourceId: createdPayment.id,
+                totalAmount: numericAmount,
+                status: "POSTED",
+                createdById: user.employee?.id || user.id,
+                lines: {
+                  create: [
+                    {
+                      accountId: apAcc.id,
+                      type: "DEBIT",
+                      amount: numericAmount,
+                      description: `Settlement for Vendor Bill #${invoice.invoiceNumber}`,
+                      entityType: "VENDOR",
+                      entityId: invoice.vendorId || undefined,
+                    },
+                    {
+                      accountId: bankGlAcc.id,
+                      type: "CREDIT",
+                      amount: numericAmount,
+                      description: `Disbursement to ${invoice.vendor?.displayName || "Vendor"}`,
+                      entityType: "VENDOR",
+                      entityId: invoice.vendorId || undefined,
+                    },
+                  ],
+                },
+              },
+            });
+
+            // Debit Liability (AP) -> decreases balance; Credit Asset (Bank) -> decreases balance
+            await tx.account.update({
+              where: { id: apAcc.id },
+              data: { balance: { decrement: numericAmount } },
+            });
+            await tx.account.update({
+              where: { id: bankGlAcc.id },
+              data: { balance: { decrement: numericAmount } },
+            });
+          }
+
+          if (bankAccountRecord) {
+            await tx.bankAccount.update({
+              where: { id: bankAccountRecord.id },
+              data: {
+                currentBalance: { decrement: numericAmount },
+                availableBalance: { decrement: numericAmount },
+              },
+            });
+            await tx.bankTransaction.create({
+              data: {
+                bankAccountId: bankAccountRecord.id,
+                date: payDateObj,
+                type: "WITHDRAWAL",
+                amount: numericAmount,
+                payeeOrPayer: invoice.vendor?.displayName || "Vendor Payment",
+                reference: paymentRef,
+                description: `Disbursement for Bill #${invoice.invoiceNumber}`,
+                status: "UNRECONCILED",
+              },
+            });
+          }
+
+          return createdPayment;
+        });
 
         return successResponse(payment, 201);
       }
