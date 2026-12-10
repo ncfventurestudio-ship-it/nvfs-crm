@@ -46,9 +46,16 @@ import {
   EyeOff,
   ArrowRight,
   LogIn,
+  HardDrive,
+  CreditCard,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { HrNav } from "@/modules/hr/components/hr-nav";
+import {
+  EmployeeIdCardTemplatePreview,
+  renderEmployeeIdCardPngBase64,
+} from "@/modules/id-cards/id-card-template-preview";
+import { DEFAULT_CORPORATE_OFFICE_ADDRESS } from "@/lib/id-card-template";
 
 // Roles classified as Leadership/Executive
 const LEADERSHIP_ROLE_CODES = new Set([
@@ -176,6 +183,12 @@ export default function EmployeeDirectoryPage() {
     }
   };
 
+  const defaultValidUptoDate = (() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 2);
+    return d.toISOString().split("T")[0];
+  })();
+
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -195,6 +208,13 @@ export default function EmployeeDirectoryPage() {
     loginPassword: "",
     roleCode: "EMPLOYEE",
     immediateActive: false,
+    salutation: "Mr.",
+    bloodGroup: "",
+    validUpto: defaultValidUptoDate,
+    corporateOfficeAddress: DEFAULT_CORPORATE_OFFICE_ADDRESS,
+    idCardRefNo: "",
+    idCardDepartment: "",
+    autoGenerateIdCard: true,
   });
 
   // Pre-onboarding Candidate Submissions & Approvals state
@@ -214,6 +234,13 @@ export default function EmployeeDirectoryPage() {
     assignedPassword: string | null;
     emailDispatched?: boolean;
     emailSimulated?: boolean;
+    generatedIdCard?: {
+      id: string;
+      shareToken: string;
+      title: string;
+      fileName: string;
+      fileKind: string;
+    } | null;
   } | null>(null);
   const [showCreatedPassword, setShowCreatedPassword] = useState(true);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -298,6 +325,13 @@ export default function EmployeeDirectoryPage() {
       loginPassword: "",
       roleCode: "EMPLOYEE",
       immediateActive: false,
+      salutation: sub.salutation || "Mr.",
+      bloodGroup: sub.bloodGroup || "",
+      validUpto: defaultValidUptoDate,
+      corporateOfficeAddress: DEFAULT_CORPORATE_OFFICE_ADDRESS,
+      idCardRefNo: "",
+      idCardDepartment: "",
+      autoGenerateIdCard: true,
     });
     setIsDrawerOpen(true);
   };
@@ -473,6 +507,50 @@ export default function EmployeeDirectoryPage() {
 
   const generatedIdPreview = `${companyPrefixPreview}-${joiningYearPreview}-${birthDayPreview}-${aadhaarLast4Preview}`;
 
+  const selectedDeptName =
+    departments.find((d) => d.id === formData.departmentId)?.name || "";
+  const idCardPreviewData = useMemo(
+    () => ({
+      refNo: formData.idCardRefNo,
+      salutation: formData.salutation,
+      name: `${formData.firstName} ${formData.lastName}`.trim(),
+      designation: formData.designation,
+      dob: formData.dateOfBirth,
+      bloodGroup: formData.bloodGroup,
+      empId: generatedIdPreview,
+      validUpto: formData.validUpto,
+      corporateOfficeAddress:
+        formData.corporateOfficeAddress || DEFAULT_CORPORATE_OFFICE_ADDRESS,
+      contactNo: formData.phone,
+      department:
+        formData.idCardDepartment ||
+        selectedDeptName ||
+        (companyPrefixPreview === "NFVS"
+          ? "NF Venture Studio"
+          : currentUser?.activeCompany?.name || "Naree Foundation"),
+      companyName: currentUser?.activeCompany?.name,
+      companyCode: currentUser?.activeCompany?.code,
+    }),
+    [
+      formData.idCardRefNo,
+      formData.salutation,
+      formData.firstName,
+      formData.lastName,
+      formData.designation,
+      formData.dateOfBirth,
+      formData.bloodGroup,
+      generatedIdPreview,
+      formData.validUpto,
+      formData.corporateOfficeAddress,
+      formData.phone,
+      formData.idCardDepartment,
+      selectedDeptName,
+      companyPrefixPreview,
+      currentUser?.activeCompany?.name,
+      currentUser?.activeCompany?.code,
+    ]
+  );
+
   const liveDuplicateMatch = useMemo(() => {
     const emailInput = formData.email.trim().toLowerCase();
     const firstInput = formData.firstName.trim().toLowerCase();
@@ -550,13 +628,22 @@ export default function EmployeeDirectoryPage() {
     setCreateLoading(true);
 
     try {
+      let idCardPngBase64: string | null = null;
+      if (formData.autoGenerateIdCard) {
+        idCardPngBase64 = await renderEmployeeIdCardPngBase64(idCardPreviewData);
+      }
+
       const res = await fetch("/api/employees", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(currentUser?.activeCompany?.id ? { "x-company-id": currentUser.activeCompany.id } : {}),
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          idCardPngBase64,
+          clientPreviewEmpId: generatedIdPreview,
+        }),
       });
 
       const json = await res.json();
@@ -586,6 +673,13 @@ export default function EmployeeDirectoryPage() {
         loginPassword: "",
         roleCode: "EMPLOYEE",
         immediateActive: false,
+        salutation: "Mr.",
+        bloodGroup: "",
+        validUpto: defaultValidUptoDate,
+        corporateOfficeAddress: DEFAULT_CORPORATE_OFFICE_ADDRESS,
+        idCardRefNo: "",
+        idCardDepartment: "",
+        autoGenerateIdCard: true,
       });
 
       if (selectedSubmission?.id) {
@@ -612,6 +706,7 @@ export default function EmployeeDirectoryPage() {
           assignedPassword: createdEmp.assignedPassword || null,
           emailDispatched: createdEmp.emailDispatched,
           emailSimulated: createdEmp.emailSimulated,
+          generatedIdCard: createdEmp.generatedIdCard || null,
         });
         setShowCreatedPassword(true);
       }
@@ -1435,13 +1530,13 @@ export default function EmployeeDirectoryPage() {
         </>
       )}
 
-      {/* Add Employee Drawer */}
+      {/* Add Employee Drawer with Side-by-Side Live ID Card Template Preview */}
       <Drawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         title="Onboard New Employee"
-        description="Establish corporate identity, reporting line, and CRM login credentials."
-        size="lg"
+        description="Establish corporate identity, CRM credentials, and live auto-filled ID Card stored to ID Card Drive."
+        size="2xl"
         footer={
           <div className="space-y-2.5">
             {(createError || liveDuplicateMatch) && (
@@ -1474,7 +1569,8 @@ export default function EmployeeDirectoryPage() {
           </div>
         }
       >
-        <form onSubmit={handleCreateSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form onSubmit={handleCreateSubmit} className="space-y-4 lg:col-span-7">
           <div ref={formAlertRef} />
           {(createError || liveDuplicateMatch) && (
             <div className="rounded-xl border border-rose-500/50 bg-rose-950/70 p-3.5 text-xs text-rose-100 flex items-start gap-2.5 shadow-sm">
@@ -1571,7 +1667,19 @@ export default function EmployeeDirectoryPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Select
+              label="Title / Salutation"
+              options={[
+                { label: "Mr.", value: "Mr." },
+                { label: "Ms.", value: "Ms." },
+                { label: "Mrs.", value: "Mrs." },
+                { label: "Dr.", value: "Dr." },
+                { label: "None", value: "" },
+              ]}
+              value={formData.salutation}
+              onChange={(e) => setFormData({ ...formData, salutation: e.target.value })}
+            />
             <Input
               label="First Name"
               value={formData.firstName}
@@ -1588,13 +1696,29 @@ export default function EmployeeDirectoryPage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
               label="Date of Birth *"
               type="date"
               value={formData.dateOfBirth}
               onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
               required
+            />
+            <Select
+              label="Blood Group"
+              options={[
+                { label: "Select...", value: "" },
+                { label: "O+", value: "O+" },
+                { label: "O-", value: "O-" },
+                { label: "A+", value: "A+" },
+                { label: "A-", value: "A-" },
+                { label: "B+", value: "B+" },
+                { label: "B-", value: "B-" },
+                { label: "AB+", value: "AB+" },
+                { label: "AB-", value: "AB-" },
+              ]}
+              value={formData.bloodGroup}
+              onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
             />
             <Input
               label="Aadhaar Card Number (Optional)"
@@ -1603,7 +1727,7 @@ export default function EmployeeDirectoryPage() {
                 const cleaned = e.target.value.replace(/[^\d\s]/g, "");
                 setFormData({ ...formData, aadhaarNumber: cleaned });
               }}
-              placeholder="e.g. 1234 5678 8999 (Optional)"
+              placeholder="e.g. 1234 5678 8999"
             />
           </div>
 
@@ -1844,9 +1968,73 @@ export default function EmployeeDirectoryPage() {
             label="Emergency Contact"
             value={formData.emergencyContact}
             onChange={(e) => setFormData({ ...formData, emergencyContact: e.target.value })}
-            placeholder="Contact Name (+1-555-0000)"
+            placeholder="Contact Name (+91-9876543210)"
           />
+
+          {/* ID Card Template Details & Auto-Store Section */}
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-emerald-400" />
+                <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
+                  ID Card Template &amp; Drive Storage
+                </h4>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.autoGenerateIdCard}
+                  onChange={(e) =>
+                    setFormData({ ...formData, autoGenerateIdCard: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded border-slate-700 bg-slate-900 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-[11px] font-semibold text-emerald-300">
+                  Save to ID Card Drive
+                </span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Input
+                label="Valid Upto"
+                type="date"
+                value={formData.validUpto}
+                onChange={(e) => setFormData({ ...formData, validUpto: e.target.value })}
+              />
+              <Input
+                label="Ref. No. (Optional)"
+                value={formData.idCardRefNo}
+                onChange={(e) => setFormData({ ...formData, idCardRefNo: e.target.value })}
+                placeholder="e.g. NFVS/HR/2026/01"
+              />
+              <Input
+                label="Card Dept / Entity Label"
+                value={formData.idCardDepartment}
+                onChange={(e) => setFormData({ ...formData, idCardDepartment: e.target.value })}
+                placeholder={selectedDeptName || "NF Venture Studio"}
+              />
+            </div>
+
+            <Input
+              label="Corporate Office Address (on ID Card)"
+              value={formData.corporateOfficeAddress}
+              onChange={(e) =>
+                setFormData({ ...formData, corporateOfficeAddress: e.target.value })
+              }
+              placeholder={DEFAULT_CORPORATE_OFFICE_ADDRESS}
+            />
+          </div>
         </form>
+
+        {/* Right Side: Live Side-by-Side Filled ID Card Template Preview */}
+        <div className="lg:col-span-5 lg:sticky lg:top-0 mt-4 lg:mt-0">
+          <EmployeeIdCardTemplatePreview
+            data={idCardPreviewData}
+            autoSaveEnabled={formData.autoGenerateIdCard}
+          />
+        </div>
+      </div>
       </Drawer>
 
       <ConfirmationDialog
@@ -2087,6 +2275,36 @@ export default function EmployeeDirectoryPage() {
                 </div>
               )}
             </div>
+
+            {createdCredentials.generatedIdCard && (
+              <div className="rounded-lg bg-emerald-950/35 border border-emerald-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-emerald-200">
+                  <HardDrive className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="font-semibold text-white">ID Card Generated &amp; Stored in Drive</div>
+                    <div className="text-[11px] text-emerald-300/80 font-mono">
+                      {createdCredentials.generatedIdCard.fileName}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/api/id-cards/${createdCredentials.generatedIdCard.id}/file`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-300"
+                  >
+                    <Eye className="h-3 w-3" /> Preview Card
+                  </a>
+                  <Link
+                    href="/app/id-cards"
+                    className="inline-flex items-center gap-1 rounded bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 px-2.5 py-1 text-[11px] font-semibold text-blue-300"
+                  >
+                    <HardDrive className="h-3 w-3" /> Open Drive
+                  </Link>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-lg bg-blue-950/30 border border-blue-500/25 p-3 text-[11px] text-blue-200 leading-relaxed">
               When the employee signs into the CRM using these credentials, they will first be taken to the <strong>Profile Filling Section</strong> to complete and save their profile before HR reviews and approves their dashboard access.

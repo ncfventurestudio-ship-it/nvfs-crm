@@ -7,6 +7,8 @@ import { AuditService } from "@/services/audit.service";
 import { RbacService } from "@/services/rbac.service";
 import { EmailService } from "@/services/email.service";
 import { CrossCompanyResourceService } from "@/services/cross-company-resource.service";
+import { generateAndStoreEmployeeIdCard } from "@/lib/id-card-template-server";
+import { DEFAULT_CORPORATE_OFFICE_ADDRESS } from "@/lib/id-card-template";
 import { successResponse, errorResponse } from "@/lib/api-response";
 import { z } from "zod";
 
@@ -43,6 +45,16 @@ const createEmployeeSchema = z.object({
   loginPassword: z.string().optional(),
   roleCode: z.string().default("EMPLOYEE"),
   immediateActive: z.boolean().default(false),
+  // ID Card Template & Drive Auto-Generation
+  salutation: z.string().optional().default(""),
+  bloodGroup: z.string().optional().nullable(),
+  validUpto: z.string().optional().nullable(),
+  corporateOfficeAddress: z.string().optional().nullable(),
+  idCardRefNo: z.string().optional().nullable(),
+  idCardDepartment: z.string().optional().nullable(),
+  autoGenerateIdCard: z.boolean().optional().default(true),
+  idCardPngBase64: z.string().optional().nullable(),
+  clientPreviewEmpId: z.string().optional().nullable(),
 });
 
 import { EmployeeStore } from "@/lib/employee-store";
@@ -887,6 +899,7 @@ export async function POST(req: NextRequest) {
       data: {
         employeeId: effectiveEmployee.id,
         dateOfBirth: parsedDob,
+        bloodGroup: parse.data.bloodGroup?.trim() || undefined,
         aadhaarNumber: parse.data.aadhaarNumber?.trim() || undefined,
         personalEmail: corporateEmail,
         currentAddress: parse.data.location,
@@ -895,6 +908,84 @@ export async function POST(req: NextRequest) {
         primaryContactName: parse.data.emergencyContact?.trim() || undefined,
       },
     }).catch(() => {});
+
+    // Auto-generate and store filled ID Card in ID Card Drive
+    let generatedIdCard: {
+      id: string;
+      shareToken: string;
+      title: string;
+      fileName: string;
+      fileKind: string;
+    } | null = null;
+
+    if (parse.data.autoGenerateIdCard !== false) {
+      try {
+        const hireDt = parse.data.hireDate ? new Date(parse.data.hireDate) : new Date();
+        const defaultValidDt = new Date(hireDt);
+        defaultValidDt.setFullYear(defaultValidDt.getFullYear() + 2);
+        const computedValidUpto =
+          parse.data.validUpto?.trim() ||
+          (!isNaN(defaultValidDt.getTime()) ? defaultValidDt.toISOString().split("T")[0] : "");
+
+        const dobStr = parse.data.dateOfBirth
+          ? String(parse.data.dateOfBirth).trim().split("T")[0]
+          : "";
+
+        const deptLabel =
+          parse.data.idCardDepartment?.trim() ||
+          effectiveEmployee.department?.name ||
+          (isVentureStudio ? "NF Venture Studio" : org.name || "General");
+
+        const actorName =
+          `${user.employee?.firstName || ""} ${user.employee?.lastName || ""}`.trim() || user.email;
+
+        // Only reuse browser-rendered PNG if the previewed Emp Id matches the final authoritative Emp Id
+        const canReuseClientPng =
+          Boolean(parse.data.idCardPngBase64) &&
+          Boolean(parse.data.clientPreviewEmpId) &&
+          parse.data.clientPreviewEmpId === effectiveEmployee.employeeNumber;
+
+        const storedCard = await generateAndStoreEmployeeIdCard({
+          organizationId: org.id,
+          actor: { id: user.id, name: actorName },
+          employee: {
+            id: effectiveEmployee.id,
+            employeeNumber: effectiveEmployee.employeeNumber,
+            firstName: effectiveEmployee.firstName,
+            lastName: effectiveEmployee.lastName,
+            designation: effectiveEmployee.designation,
+            departmentName: effectiveEmployee.department?.name || deptLabel,
+          },
+          templateData: {
+            refNo: parse.data.idCardRefNo?.trim() || "",
+            salutation: parse.data.salutation || "",
+            name: `${effectiveEmployee.firstName} ${effectiveEmployee.lastName}`.trim(),
+            designation: effectiveEmployee.designation,
+            dob: dobStr,
+            bloodGroup: parse.data.bloodGroup?.trim() || "",
+            empId: effectiveEmployee.employeeNumber,
+            validUpto: computedValidUpto,
+            corporateOfficeAddress:
+              parse.data.corporateOfficeAddress?.trim() || DEFAULT_CORPORATE_OFFICE_ADDRESS,
+            contactNo: (parse.data.phone || "").trim(),
+            department: deptLabel,
+            companyName: org.name,
+            companyCode: org.code,
+          },
+          clientPngBase64: canReuseClientPng ? parse.data.idCardPngBase64 : null,
+        });
+
+        generatedIdCard = {
+          id: storedCard.id,
+          shareToken: storedCard.shareToken,
+          title: storedCard.title,
+          fileName: storedCard.fileName,
+          fileKind: storedCard.fileKind,
+        };
+      } catch (idCardErr) {
+        console.warn("[Employee Auto ID Card Warning]:", idCardErr);
+      }
+    }
 
     // Auto-allocate 2026 leave balances
     const leavePolicies = await db.leavePolicy.findMany({ where: { organizationId: org.id } }).catch(() => []);
@@ -956,6 +1047,7 @@ export async function POST(req: NextRequest) {
       assignedPassword: assignedPassword || undefined,
       emailDispatched: emailResult?.success ?? false,
       emailSimulated: emailResult?.simulated ?? false,
+      generatedIdCard,
     }, 201);
   } catch (error: any) {
     if (error?.code === "P2002") {

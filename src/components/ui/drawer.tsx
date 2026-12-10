@@ -11,7 +11,7 @@ export interface DrawerProps {
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "md" | "lg" | "xl";
+  size?: "md" | "lg" | "xl" | "2xl" | "full";
 }
 
 export function Drawer({
@@ -29,6 +29,8 @@ export function Drawer({
     md: "max-w-md",
     lg: "max-w-lg",
     xl: "max-w-xl",
+    "2xl": "max-w-5xl",
+    full: "max-w-6xl",
   };
 
   return (
