@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { GlobalContentProtection } from "@/components/security/global-content-protection";
 
 
 const geistSans = Geist({
@@ -56,6 +57,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-slate-50 dark:bg-[#070b16] text-slate-900 dark:text-slate-100 selection:bg-blue-700 selection:text-amber-100 transition-colors duration-200">
+        <GlobalContentProtection />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
