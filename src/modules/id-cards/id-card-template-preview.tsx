@@ -28,12 +28,18 @@ async function fetchLogoAsDataUrl(logoPath: string): Promise<string | undefined>
   }
 }
 
-function getLogoPathForOrg(companyCode?: string, companyName?: string): string {
-  const isNaree =
+function isNareeCompany(companyCode?: string, companyName?: string): boolean {
+  return (
     (companyCode || "").toUpperCase() === "NAREE" ||
     ((companyName || "").toLowerCase().includes("naree foundation") &&
-      !(companyName || "").toLowerCase().includes("venture"));
-  return isNaree ? "/logos/naree-logo.jpg" : "/logos/nfvs-logo.jpg";
+      !(companyName || "").toLowerCase().includes("venture"))
+  );
+}
+
+function getLogoPathForOrg(companyCode?: string, companyName?: string): string {
+  return isNareeCompany(companyCode, companyName)
+    ? "/logos/naree-logo.jpg"
+    : "/logos/nfvs-logo.jpg";
 }
 
 /**
@@ -46,8 +52,17 @@ export async function renderEmployeeIdCardPngBase64(
   if (typeof window === "undefined") return null;
   try {
     const logoPath = getLogoPathForOrg(data.companyCode, data.companyName);
-    const logoDataUrl = await fetchLogoAsDataUrl(logoPath);
-    const svgString = buildEmployeeIdCardSvg(data, { logoDataUrl });
+    const useNfvsStamp = !isNareeCompany(data.companyCode, data.companyName);
+    const [logoDataUrl, stampDataUrl, signatureDataUrl] = await Promise.all([
+      fetchLogoAsDataUrl(logoPath),
+      useNfvsStamp ? fetchLogoAsDataUrl("/logos/nfvs-stamp.png") : Promise.resolve(undefined),
+      fetchLogoAsDataUrl("/logos/ceo-signature.png"),
+    ]);
+    const svgString = buildEmployeeIdCardSvg(data, {
+      logoDataUrl,
+      stampDataUrl,
+      signatureDataUrl,
+    });
 
     const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(svgBlob);
@@ -90,23 +105,33 @@ export function EmployeeIdCardTemplatePreview({
   autoSaveEnabled,
 }: EmployeeIdCardTemplatePreviewProps) {
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
+  const [stampDataUrl, setStampDataUrl] = useState<string | undefined>(undefined);
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | undefined>(undefined);
   const [downloading, setDownloading] = useState(false);
 
   const logoPath = getLogoPathForOrg(data.companyCode, data.companyName);
+  const useNfvsStamp = !isNareeCompany(data.companyCode, data.companyName);
 
   useEffect(() => {
     let active = true;
-    fetchLogoAsDataUrl(logoPath).then((url) => {
-      if (active && url) setLogoDataUrl(url);
+    Promise.all([
+      fetchLogoAsDataUrl(logoPath),
+      useNfvsStamp ? fetchLogoAsDataUrl("/logos/nfvs-stamp.png") : Promise.resolve(undefined),
+      fetchLogoAsDataUrl("/logos/ceo-signature.png"),
+    ]).then(([logo, stamp, signature]) => {
+      if (!active) return;
+      if (logo) setLogoDataUrl(logo);
+      setStampDataUrl(stamp);
+      if (signature) setSignatureDataUrl(signature);
     });
     return () => {
       active = false;
     };
-  }, [logoPath]);
+  }, [logoPath, useNfvsStamp]);
 
   const svgMarkup = useMemo(
-    () => buildEmployeeIdCardSvg(data, { logoDataUrl }),
-    [data, logoDataUrl]
+    () => buildEmployeeIdCardSvg(data, { logoDataUrl, stampDataUrl, signatureDataUrl }),
+    [data, logoDataUrl, stampDataUrl, signatureDataUrl]
   );
 
   const svgDataUri = useMemo(

@@ -65,7 +65,11 @@ function wrapAddressLines(address: string, maxCharsPerLine = 42): string[] {
  */
 export function buildEmployeeIdCardSvg(
   data: EmployeeIdCardTemplateData,
-  options: { logoDataUrl?: string } = {}
+  options: {
+    logoDataUrl?: string;
+    stampDataUrl?: string;
+    signatureDataUrl?: string;
+  } = {}
 ): string {
   const isNaree =
     (data.companyCode || "").toUpperCase() === "NAREE" ||
@@ -107,6 +111,27 @@ export function buildEmployeeIdCardSvg(
   const stampCenterEmblem = options.logoDataUrl
     ? `<image href="${escapeXml(options.logoDataUrl)}" x="242" y="886" width="60" height="60" opacity="0.55" preserveAspectRatio="xMidYMid meet" />`
     : `<path d="M272 890 L298 900 L294 925 C291 937 281 944 272 949 C263 944 253 937 250 925 L246 900 Z" fill="none" stroke="#28548f" stroke-width="2" opacity="0.7"/>`;
+
+  const stampSection =
+    !isNaree && options.stampDataUrl
+      ? `<image href="${escapeXml(options.stampDataUrl)}" x="194" y="838" width="156" height="156" preserveAspectRatio="xMidYMid meet" />`
+      : `<g>
+    <circle cx="272" cy="916" r="76" fill="none" stroke="#28548f" stroke-width="3.2" />
+    <circle cx="272" cy="916" r="44" fill="none" stroke="#28548f" stroke-width="1.5" />
+    ${stampCenterEmblem}
+    <text font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#28548f">
+      <textPath href="#stampTopArc" startOffset="50%" text-anchor="middle">${escapeXml(stampTopText)}</textPath>
+    </text>
+    <text font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#28548f">
+      <textPath href="#stampBottomArc" startOffset="50%" text-anchor="middle">Pune, Maharashtra</textPath>
+    </text>
+  </g>`;
+
+  const signatureSection = options.signatureDataUrl
+    ? `<image href="${escapeXml(options.signatureDataUrl)}" x="572" y="902" width="164" height="74" preserveAspectRatio="xMidYMid meet" />`
+    : `<g transform="translate(592, 922)">
+    <path d="M 18,40 C 12,18 32,-2 54,4 C 66,8 52,32 32,42 C 16,48 6,36 16,22 C 30,4 64,2 82,16 C 88,22 72,38 56,42 M 66,22 C 80,18 92,28 102,24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </g>`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 794 1123" width="794" height="1123">
@@ -200,22 +225,10 @@ export function buildEmployeeIdCardSvg(
   </g>
 
   <!-- Official Circular Company Stamp -->
-  <g>
-    <circle cx="272" cy="916" r="76" fill="none" stroke="#28548f" stroke-width="3.2" />
-    <circle cx="272" cy="916" r="44" fill="none" stroke="#28548f" stroke-width="1.5" />
-    ${stampCenterEmblem}
-    <text font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#28548f">
-      <textPath href="#stampTopArc" startOffset="50%" text-anchor="middle">${escapeXml(stampTopText)}</textPath>
-    </text>
-    <text font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#28548f">
-      <textPath href="#stampBottomArc" startOffset="50%" text-anchor="middle">Pune, Maharashtra</textPath>
-    </text>
-  </g>
+  ${stampSection}
 
   <!-- Authorised Signatory Signature & Label -->
-  <g transform="translate(592, 922)">
-    <path d="M 18,40 C 12,18 32,-2 54,4 C 66,8 52,32 32,42 C 16,48 6,36 16,22 C 30,4 64,2 82,16 C 88,22 72,38 56,42 M 66,22 C 80,18 92,28 102,24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  </g>
+  ${signatureSection}
   <text x="654" y="998" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="500" fill="#0f172a">Authorised Signatory</text>
   <text x="654" y="1020" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="500" fill="#0f172a">CEO</text>
   <text x="654" y="1042" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="500" fill="#0f172a">${escapeXml(signatoryOrg)}</text>

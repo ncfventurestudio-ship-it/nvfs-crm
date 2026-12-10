@@ -9,26 +9,38 @@ import {
   EmployeeIdCardTemplateData,
 } from "@/lib/id-card-template";
 
-const logoCache = new Map<string, string>();
+const assetCache = new Map<string, string>();
 
-async function loadLogoDataUrl(companyCode?: string, companyName?: string): Promise<string | undefined> {
+async function loadPublicAssetDataUrl(
+  fileName: string,
+  mimeType: string
+): Promise<string | undefined> {
+  if (assetCache.has(fileName)) return assetCache.get(fileName);
+
+  try {
+    const filePath = path.resolve(process.cwd(), "public", "logos", fileName);
+    const bytes = await fs.readFile(filePath);
+    const dataUrl = `data:${mimeType};base64,${bytes.toString("base64")}`;
+    assetCache.set(fileName, dataUrl);
+    return dataUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadTemplateAssets(companyCode?: string, companyName?: string) {
   const isNaree =
     (companyCode || "").toUpperCase() === "NAREE" ||
     ((companyName || "").toLowerCase().includes("naree foundation") &&
       !(companyName || "").toLowerCase().includes("venture"));
 
-  const fileName = isNaree ? "naree-logo.jpg" : "nfvs-logo.jpg";
-  if (logoCache.has(fileName)) return logoCache.get(fileName);
-
-  try {
-    const filePath = path.resolve(process.cwd(), "public", "logos", fileName);
-    const bytes = await fs.readFile(filePath);
-    const dataUrl = `data:image/jpeg;base64,${bytes.toString("base64")}`;
-    logoCache.set(fileName, dataUrl);
-    return dataUrl;
-  } catch {
-    return undefined;
-  }
+  const logoFile = isNaree ? "naree-logo.jpg" : "nfvs-logo.jpg";
+  const [logoDataUrl, stampDataUrl, signatureDataUrl] = await Promise.all([
+    loadPublicAssetDataUrl(logoFile, "image/jpeg"),
+    isNaree ? Promise.resolve(undefined) : loadPublicAssetDataUrl("nfvs-stamp.png", "image/png"),
+    loadPublicAssetDataUrl("ceo-signature.png", "image/png"),
+  ]);
+  return { logoDataUrl, stampDataUrl, signatureDataUrl };
 }
 
 export async function generateAndStoreEmployeeIdCard(params: {
@@ -63,8 +75,8 @@ export async function generateAndStoreEmployeeIdCard(params: {
     originalFileName = `${safeSlug}_id_card.png`;
     mimeType = "image/png";
   } else {
-    const logoDataUrl = await loadLogoDataUrl(templateData.companyCode, templateData.companyName);
-    const svg = buildEmployeeIdCardSvg(templateData, { logoDataUrl });
+    const assets = await loadTemplateAssets(templateData.companyCode, templateData.companyName);
+    const svg = buildEmployeeIdCardSvg(templateData, assets);
     rawBuffer = Buffer.from(svg, "utf8");
     originalFileName = `${safeSlug}_id_card.svg`;
     mimeType = "image/svg+xml";
@@ -73,8 +85,8 @@ export async function generateAndStoreEmployeeIdCard(params: {
   let validation = validateIdCardUpload(originalFileName, mimeType, rawBuffer);
   if (!validation.ok && cleanedPngBase64) {
     // Fallback to clean server-side SVG if client PNG payload was malformed
-    const logoDataUrl = await loadLogoDataUrl(templateData.companyCode, templateData.companyName);
-    const svg = buildEmployeeIdCardSvg(templateData, { logoDataUrl });
+    const assets = await loadTemplateAssets(templateData.companyCode, templateData.companyName);
+    const svg = buildEmployeeIdCardSvg(templateData, assets);
     rawBuffer = Buffer.from(svg, "utf8");
     originalFileName = `${safeSlug}_id_card.svg`;
     mimeType = "image/svg+xml";
