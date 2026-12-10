@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
 import { buildPublicRedirectUrl } from "@/lib/app-url";
 import { DbTarget, isNareeMysqlConfigured, runWithDbTarget } from "@/lib/db";
+import { createIdCardViewGrant } from "@/lib/id-card-view-session";
 
 /**
  * Shared handler for public barcode / QR scan redirect routes (`/i/<token>` and `/id/<token>`).
@@ -61,15 +62,17 @@ export async function handleIdCardBarcodeRedirect(
     const matchedId = record.id;
     void runWithDbTarget(recordDb, () => IdCardDriveService.recordScan(matchedId));
 
-    // Redirect directly to the original uploaded image / PDF posted on the CRM
+    // Issue a fresh 30-second ephemeral viewing grant; the printed barcode link stays unchanged
+    const { grant } = createIdCardViewGrant(cleanToken, recordDb);
     const targetUrl = buildPublicRedirectUrl(
       req,
-      `/api/id-cards/public/${encodeURIComponent(cleanToken)}`
+      `/view-id/${encodeURIComponent(cleanToken)}?grant=${encodeURIComponent(grant)}`
     );
     return NextResponse.redirect(targetUrl, {
       status: 302,
       headers: {
-        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Cache-Control": "no-store, no-cache, must-revalidate, private, max-age=0",
+        Pragma: "no-cache",
       },
     });
   } catch (error) {

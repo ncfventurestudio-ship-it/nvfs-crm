@@ -4,11 +4,14 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import {
   ID_CARD_STORAGE_ROOT,
+  generateShareToken,
   resolveSafeIdCardPath,
   validateIdCardUpload,
 } from "@/lib/id-card-storage";
-import { generateCode128Svg, generateQrSvg } from "@/lib/barcode-generator";
+import { buildShortIdCardUrl, generateCode128Svg, generateQrSvg } from "@/lib/barcode-generator";
+import { createIdCardViewGrant, verifyIdCardViewGrant } from "@/lib/id-card-view-session";
 import { GET as publicRedirectGet } from "@/app/id/[token]/route";
+import { GET as shortRedirectGet } from "@/app/i/[token]/route";
 import { GET as publicFileGet } from "@/app/api/id-cards/public/[token]/route";
 
 async function runTests() {
@@ -82,14 +85,22 @@ async function runTests() {
     "Test 3: Path containment locks ID card files inside storage/id-cards/<orgId>"
   );
 
-  // 4. Barcode & QR SVG generators
+  // 4. Barcode & QR SVG generators (including compact short-URL ID-card sizing)
+  const shortTok = generateShareToken();
+  const shortUrl = buildShortIdCardUrl("https://ncfvs.in", shortTok);
   const testUrl = "https://ncfvs.in/id/AbCdEfGhIj12";
   const qr = generateQrSvg(testUrl);
+  const compactQr = generateQrSvg(shortUrl, { pixelSize: 6, margin: 2, eccLevel: "M", physicalSizeMm: 15 });
   const c128 = generateCode128Svg(testUrl);
+  const c128Numeric = generateCode128Svg("12345678", { physicalWidthMm: 35 });
   assert(
+    shortTok.length === 6 &&
+    shortUrl === `https://ncfvs.in/i/${shortTok}` &&
     qr.svg.startsWith("<svg") && qr.svg.includes("</svg>") && qr.width > 100 &&
-    c128.svg.startsWith("<svg") && c128.svg.includes("</svg>") && c128.svg.includes(testUrl),
-    "Test 4: Pure-TS QR Code and Code-128 Barcode SVG generators render valid output"
+    compactQr.version === 2 && compactQr.matrixSize === 25 && compactQr.svg.includes('width="15mm"') &&
+    c128.svg.startsWith("<svg") && c128.svg.includes("</svg>") && c128.svg.includes(testUrl) &&
+    (c128Numeric.modules || 999) < 90 && c128Numeric.svg.includes('width="35mm"'),
+    "Test 4: Compact 6-char short-URL QR (v2 25x25 @ 15mm) and Code-128C numeric SVG generators render valid output"
   );
 
   // 5. Public Barcode Scan Redirect & Original File Serving (mocked DB + temp file on disk)
@@ -137,23 +148,65 @@ async function runTests() {
       params: Promise.resolve({ token: "tok_valid_test_12" }),
     });
     const redirectLocation = scanRes.headers.get("location") || "";
+    const redirectUrl = redirectLocation ? new URL(redirectLocation) : null;
+    const grant = redirectUrl?.searchParams.get("grant") || "";
+    const grantCheck = verifyIdCardViewGrant("tok_valid_test_12", grant);
     assert(
-      scanRes.status === 302 && redirectLocation === "https://ncfvs.in/api/id-cards/public/tok_valid_test_12",
-      "Test 5: Scanning /id/<token> behind 0.0.0.0:3000 proxy returns 302 redirect to https://ncfvs.in/api/id-cards/public/<token>",
+      scanRes.status === 302 &&
+        redirectUrl?.origin === "https://ncfvs.in" &&
+        redirectUrl?.pathname === "/view-id/tok_valid_test_12" &&
+        grantCheck.valid === true &&
+        grantCheck.remainingSeconds <= 30,
+      "Test 5: Scanning /id/<token> redirects to /view-id/<token>?grant=... with a 30-second ephemeral session",
       `status=${scanRes.status}, location=${redirectLocation}`
     );
 
-    const fileReq = new NextRequest("https://ncfvs.in/api/id-cards/public/tok_valid_test_12");
+    const shortScanReq = new NextRequest("https://ncfvs.in/i/tok_valid_test_12");
+    const shortScanRes = await shortRedirectGet(shortScanReq, {
+      params: Promise.resolve({ token: "tok_valid_test_12" }),
+    });
+    const shortLocation = shortScanRes.headers.get("location") || "";
+    const shortUrlObj = shortLocation ? new URL(shortLocation) : null;
+    const shortGrant = shortUrlObj?.searchParams.get("grant") || "";
+    assert(
+      shortScanRes.status === 302 &&
+        shortUrlObj?.pathname === "/view-id/tok_valid_test_12" &&
+        verifyIdCardViewGrant("tok_valid_test_12", shortGrant).valid === true,
+      "Test 5b: Short /i/<token> route redirects to /view-id/<token>?grant=... with a fresh 30-second session",
+      `status=${shortScanRes.status}, location=${shortLocation}`
+    );
+
+    // Direct request without grant must fail (403)
+    const ungrantedReq = new NextRequest("https://ncfvs.in/api/id-cards/public/tok_valid_test_12");
+    const ungrantedRes = await publicFileGet(ungrantedReq, {
+      params: Promise.resolve({ token: "tok_valid_test_12" }),
+    });
+    // Expired 30s grant must fail (410)
+    const { grant: expiredGrant } = createIdCardViewGrant("tok_valid_test_12", "nfvs", -5);
+    const expiredReq = new NextRequest(
+      `https://ncfvs.in/api/id-cards/public/tok_valid_test_12?grant=${encodeURIComponent(expiredGrant)}`
+    );
+    const expiredRes = await publicFileGet(expiredReq, {
+      params: Promise.resolve({ token: "tok_valid_test_12" }),
+    });
+
+    const fileReq = new NextRequest(
+      `https://ncfvs.in/api/id-cards/public/tok_valid_test_12?grant=${encodeURIComponent(shortGrant)}`
+    );
     const fileRes = await publicFileGet(fileReq, {
       params: Promise.resolve({ token: "tok_valid_test_12" }),
     });
     const returnedBuf = Buffer.from(await fileRes.arrayBuffer());
     assert(
-      fileRes.status === 200 &&
+      ungrantedRes.status === 403 &&
+        expiredRes.status === 410 &&
+        fileRes.status === 200 &&
         fileRes.headers.get("content-type") === "image/png" &&
+        (fileRes.headers.get("cache-control") || "").includes("no-store") &&
         (fileRes.headers.get("content-disposition") || "").startsWith("inline;") &&
         returnedBuf.equals(samplePngBytes),
-      "Test 6: Redirect target serves exact original image bytes inline with matching Content-Type"
+      "Test 6: Enforces 30s grant (403 missing, 410 expired) & serves exact image bytes with no-store on valid scan",
+      `ungranted=${ungrantedRes.status}, expired=${expiredRes.status}, valid=${fileRes.status}`
     );
 
     mockEnabled = false;
@@ -168,19 +221,27 @@ async function runTests() {
       "Test 7: Paused barcode link returns 410 Gone and unknown token returns 404"
     );
 
-    // 6. Simulate container redeploy wiping disk cache -> public route must still serve from DB fileData and rehydrate disk
+    // 6. Simulate container redeploy wiping disk cache + re-scanning the SAME barcode -> fresh 30s session works
     mockEnabled = true;
     await fs.unlink(tempDiskPath).catch(() => {});
-    const afterWipeRes = await publicFileGet(fileReq, {
+    const rescanRes = await shortRedirectGet(shortScanReq, {
+      params: Promise.resolve({ token: "tok_valid_test_12" }),
+    });
+    const rescanGrant = new URL(rescanRes.headers.get("location") || "").searchParams.get("grant") || "";
+    const afterWipeReq = new NextRequest(
+      `https://ncfvs.in/api/id-cards/public/tok_valid_test_12?grant=${encodeURIComponent(rescanGrant)}`
+    );
+    const afterWipeRes = await publicFileGet(afterWipeReq, {
       params: Promise.resolve({ token: "tok_valid_test_12" }),
     });
     const afterWipeBuf = Buffer.from(await afterWipeRes.arrayBuffer());
     const rehydratedOnDisk = await fs.readFile(tempDiskPath).catch(() => null);
     assert(
-      afterWipeRes.status === 200 &&
+      rescanRes.status === 302 &&
+        afterWipeRes.status === 200 &&
         afterWipeBuf.equals(samplePngBytes) &&
         Boolean(rehydratedOnDisk && rehydratedOnDisk.equals(samplePngBytes)),
-      "Test 8: Serves exact original image from persistent DB fileData even after container disk wipe"
+      "Test 8: Re-scanning same barcode after 30s expiry or disk wipe opens a new 30s session and serves exact image"
     );
   } finally {
     (db.idCardFile as any).findUnique = origFindUnique;

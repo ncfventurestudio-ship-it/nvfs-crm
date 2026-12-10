@@ -220,6 +220,19 @@ const METADATA_SELECT = {
   },
 } as const;
 
+async function generateUniqueShareToken(): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const candidate = generateShareToken(6);
+    const existing = await db.idCardFile.findUnique({
+      where: { shareToken: candidate },
+      select: { id: true },
+    });
+    if (!existing) return candidate;
+  }
+  // Fallback to 8 characters if 6-char space ever hits repeated collisions
+  return generateShareToken(8);
+}
+
 export class IdCardDriveService {
   static async listDrive(organizationId: string, options: ListDriveOptions = {}) {
     return withAutoTables(async () => {
@@ -446,7 +459,7 @@ export class IdCardDriveService {
         if (!emp) throw new Error("Linked employee not found in this company");
       }
 
-      const shareToken = generateShareToken();
+      const shareToken = await generateUniqueShareToken();
 
       return db.idCardFile.create({
         data: {
@@ -576,6 +589,8 @@ export class IdCardDriveService {
         if (!emp) throw new Error("Linked employee not found in this company");
       }
 
+      const nextShareToken = data.regenerateToken ? await generateUniqueShareToken() : undefined;
+
       return db.idCardFile.update({
         where: { id: fileId },
         data: {
@@ -588,7 +603,7 @@ export class IdCardDriveService {
           ...(data.employeeId !== undefined ? { employeeId: data.employeeId || null } : {}),
           ...(data.isStarred !== undefined ? { isStarred: data.isStarred } : {}),
           ...(data.isPublicLinkEnabled !== undefined ? { isPublicLinkEnabled: data.isPublicLinkEnabled } : {}),
-          ...(data.regenerateToken ? { shareToken: generateShareToken() } : {}),
+          ...(nextShareToken ? { shareToken: nextShareToken } : {}),
         },
         select: METADATA_SELECT,
       });

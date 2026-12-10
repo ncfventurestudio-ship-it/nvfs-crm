@@ -28,14 +28,48 @@ export interface BarcodeSvgResult {
   svg: string;
   width: number;
   height: number;
+  version?: number;
+  matrixSize?: number;
+  modules?: number;
 }
 
 /**
- * Encodes an ASCII string (chars 32..126) into a Code 128B barcode SVG.
+ * Builds the shortest canonical public redirect URL for an ID card token.
+ * Uses `NEXT_PUBLIC_SHORT_URL` when configured, otherwise `<origin>/i/<shareToken>`.
+ */
+export function buildShortIdCardUrl(origin: string, shareToken: string): string {
+  const configuredShort = (process.env.NEXT_PUBLIC_SHORT_URL || "").trim().replace(/\/+$/, "");
+  const base = configuredShort || (origin || "").replace(/\/+$/, "");
+  return `${base}/i/${shareToken}`;
+}
+
+function isDigitChar(ch: string): boolean {
+  const c = ch.charCodeAt(0);
+  return c >= 48 && c <= 57;
+}
+
+function countLeadingDigits(str: string, start: number): number {
+  let count = 0;
+  while (start + count < str.length && isDigitChar(str[start + count])) {
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Encodes an ASCII string (chars 32..126) into an optimal Code 128 (auto-switching
+ * between Code 128B and double-density numeric Code 128C) barcode SVG.
  */
 export function generateCode128Svg(
   text: string,
-  options: { barWidth?: number; height?: number; quietZone?: number; showText?: boolean } = {}
+  options: {
+    barWidth?: number;
+    height?: number;
+    quietZone?: number;
+    showText?: boolean;
+    physicalWidthMm?: number;
+    physicalHeightMm?: number;
+  } = {}
 ): BarcodeSvgResult {
   const barWidth = options.barWidth ?? 2;
   const barHeight = options.height ?? 64;
@@ -44,53 +78,98 @@ export function generateCode128Svg(
 
   // Sanitize to printable ASCII 32..126
   const cleanText = (text || "").replace(/[^\x20-\x7e]/g, "") || "ID";
+  const CODE_C = 99;
+  const CODE_B = 100;
   const START_B = 104;
+  const START_C = 105;
   const STOP = 106;
 
-  const codes: number[] = [START_B];
-  let checksum = START_B;
+  const codes: number[] = [];
+  let idx = 0;
+  const initialDigits = countLeadingDigits(cleanText, 0);
+  let mode: "B" | "C" =
+    initialDigits >= 4 || (initialDigits === cleanText.length && initialDigits >= 2 && initialDigits % 2 === 0)
+      ? "C"
+      : "B";
+  codes.push(mode === "C" ? START_C : START_B);
 
-  for (let i = 0; i < cleanText.length; i++) {
-    const val = cleanText.charCodeAt(i) - 32;
-    codes.push(val);
-    checksum += val * (i + 1);
+  while (idx < cleanText.length) {
+    if (mode === "C") {
+      const digitsAhead = countLeadingDigits(cleanText, idx);
+      if (digitsAhead >= 2) {
+        codes.push(parseInt(cleanText.slice(idx, idx + 2), 10));
+        idx += 2;
+      } else {
+        mode = "B";
+        codes.push(CODE_B);
+      }
+    } else {
+      const digitsAhead = countLeadingDigits(cleanText, idx);
+      // Switch to Code 128C when at least 4 consecutive digits remain
+      if (digitsAhead >= 4) {
+        if (digitsAhead % 2 === 1) {
+          codes.push(cleanText.charCodeAt(idx) - 32);
+          idx += 1;
+        }
+        mode = "C";
+        codes.push(CODE_C);
+      } else {
+        codes.push(cleanText.charCodeAt(idx) - 32);
+        idx += 1;
+      }
+    }
+  }
+
+  let checksum = codes[0];
+  for (let i = 1; i < codes.length; i++) {
+    checksum += codes[i] * i;
   }
   codes.push(checksum % 103);
   codes.push(STOP);
 
   const rects: string[] = [];
   let x = quietZone;
+  let totalModules = 0;
 
   for (const code of codes) {
     const pattern = CODE128_PATTERNS[code];
     for (let j = 0; j < pattern.length; j++) {
-      const w = parseInt(pattern[j], 10) * barWidth;
+      const mod = parseInt(pattern[j], 10);
+      totalModules += mod;
+      const w = mod * barWidth;
       if (j % 2 === 0) {
-        rects.push(`<rect x="${x}" y="8" width="${w}" height="${barHeight}" fill="#0f172a"/>`);
+        rects.push(`<rect x="${x}" y="6" width="${w}" height="${barHeight}" fill="#0f172a"/>`);
       }
       x += w;
     }
   }
 
   const totalWidth = x + quietZone;
-  const textHeight = showText ? 22 : 8;
-  const totalHeight = 8 + barHeight + textHeight;
+  const textHeight = showText ? 20 : 6;
+  const totalHeight = 6 + barHeight + textHeight;
   const escapedLabel = cleanText
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
+  const widthAttr = options.physicalWidthMm ? `${options.physicalWidthMm}mm` : `${totalWidth}`;
+  const heightAttr = options.physicalHeightMm
+    ? `${options.physicalHeightMm}mm`
+    : options.physicalWidthMm
+    ? `${((options.physicalWidthMm * totalHeight) / totalWidth).toFixed(2)}mm`
+    : `${totalHeight}`;
+
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} ${totalHeight}" width="${totalWidth}" height="${totalHeight}" shape-rendering="crispEdges">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} ${totalHeight}" width="${widthAttr}" height="${heightAttr}" shape-rendering="crispEdges">`,
     `<rect width="${totalWidth}" height="${totalHeight}" fill="#ffffff"/>`,
     ...rects,
     showText
-      ? `<text x="${totalWidth / 2}" y="${8 + barHeight + 15}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#0f172a">${escapedLabel}</text>`
+      ? `<text x="${totalWidth / 2}" y="${6 + barHeight + 14}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#0f172a">${escapedLabel}</text>`
       : "",
     `</svg>`,
   ].join("");
 
-  return { svg, width: totalWidth, height: totalHeight };
+  return { svg, width: totalWidth, height: totalHeight, modules: totalModules };
 }
 
 // ============================================================================
@@ -109,6 +188,21 @@ interface QrVersionSpec {
   dataBytesG2: number;
   alignCoords: number[];
 }
+
+export type QrEccLevel = "L" | "M";
+
+const QR_VERSIONS_L: QrVersionSpec[] = [
+  { version: 1, size: 21, totalDataBytes: 19, eccBytesPerBlock: 7, blocksG1: 1, dataBytesG1: 19, blocksG2: 0, dataBytesG2: 0, alignCoords: [] },
+  { version: 2, size: 25, totalDataBytes: 34, eccBytesPerBlock: 10, blocksG1: 1, dataBytesG1: 34, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 18] },
+  { version: 3, size: 29, totalDataBytes: 55, eccBytesPerBlock: 15, blocksG1: 1, dataBytesG1: 55, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 22] },
+  { version: 4, size: 33, totalDataBytes: 80, eccBytesPerBlock: 20, blocksG1: 1, dataBytesG1: 80, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 26] },
+  { version: 5, size: 37, totalDataBytes: 108, eccBytesPerBlock: 26, blocksG1: 1, dataBytesG1: 108, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 30] },
+  { version: 6, size: 41, totalDataBytes: 136, eccBytesPerBlock: 18, blocksG1: 2, dataBytesG1: 68, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 34] },
+  { version: 7, size: 45, totalDataBytes: 156, eccBytesPerBlock: 20, blocksG1: 2, dataBytesG1: 78, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 22, 38] },
+  { version: 8, size: 49, totalDataBytes: 194, eccBytesPerBlock: 24, blocksG1: 2, dataBytesG1: 97, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 24, 42] },
+  { version: 9, size: 53, totalDataBytes: 232, eccBytesPerBlock: 30, blocksG1: 2, dataBytesG1: 116, blocksG2: 0, dataBytesG2: 0, alignCoords: [6, 26, 46] },
+  { version: 10, size: 57, totalDataBytes: 274, eccBytesPerBlock: 18, blocksG1: 2, dataBytesG1: 68, blocksG2: 2, dataBytesG2: 69, alignCoords: [6, 28, 50] },
+];
 
 const QR_VERSIONS_M: QrVersionSpec[] = [
   { version: 1, size: 21, totalDataBytes: 16, eccBytesPerBlock: 10, blocksG1: 1, dataBytesG1: 16, blocksG2: 0, dataBytesG2: 0, alignCoords: [] },
@@ -172,9 +266,10 @@ function rsComputeEcc(data: Uint8Array, eccLen: number): Uint8Array {
   return res;
 }
 
-function encodeFormatInfo(maskPattern: number): number {
-  // ECC Level M = 00
-  const data = (0b00 << 3) | (maskPattern & 0x07);
+function encodeFormatInfo(maskPattern: number, eccLevel: QrEccLevel = "M"): number {
+  // ECC Level L = 01, M = 00
+  const eccBits = eccLevel === "L" ? 0b01 : 0b00;
+  const data = (eccBits << 3) | (maskPattern & 0x07);
   let rem = data << 10;
   const gen = 0b10100110111;
   for (let i = 14; i >= 10; i--) {
@@ -196,14 +291,36 @@ function encodeVersionInfo(version: number): number {
   return (version << 12) | rem;
 }
 
-export function buildQrMatrix(text: string): number[][] {
-  const payloadBytes = new TextEncoder().encode(text);
+const QR_ALPHANUMERIC_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
-  // Pick smallest version (1..10) that fits Byte mode header (4 bits mode + 8/16 bits len + payload)
+function isQrAlphanumeric(text: string): boolean {
+  if (!text) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (!QR_ALPHANUMERIC_CHARS.includes(text[i])) return false;
+  }
+  return true;
+}
+
+export function buildQrMatrixWithMeta(
+  text: string,
+  eccLevel: QrEccLevel = "M"
+): { matrix: number[][]; version: number } {
+  const useAlphanumeric = isQrAlphanumeric(text);
+  const payloadBytes = new TextEncoder().encode(text);
+  const versions = eccLevel === "L" ? QR_VERSIONS_L : QR_VERSIONS_M;
+
+  // Pick smallest version (1..10) that fits Alphanumeric or Byte mode
   let spec: QrVersionSpec | undefined;
-  for (const candidate of QR_VERSIONS_M) {
-    const lenBits = candidate.version >= 10 ? 16 : 8;
-    const neededBits = 4 + lenBits + payloadBytes.length * 8;
+  for (const candidate of versions) {
+    let neededBits: number;
+    if (useAlphanumeric) {
+      const lenBits = candidate.version >= 10 ? 11 : 9;
+      const pairBits = Math.floor(text.length / 2) * 11 + (text.length % 2 === 1 ? 6 : 0);
+      neededBits = 4 + lenBits + pairBits;
+    } else {
+      const lenBits = candidate.version >= 10 ? 16 : 8;
+      neededBits = 4 + lenBits + payloadBytes.length * 8;
+    }
     if (Math.ceil(neededBits / 8) <= candidate.totalDataBytes) {
       spec = candidate;
       break;
@@ -221,10 +338,23 @@ export function buildQrMatrix(text: string): number[][] {
     }
   };
 
-  pushBits(0b0100, 4); // Byte mode
-  pushBits(payloadBytes.length, spec.version >= 10 ? 16 : 8);
-  for (const b of payloadBytes) {
-    pushBits(b, 8);
+  if (useAlphanumeric) {
+    pushBits(0b0010, 4); // Alphanumeric mode
+    pushBits(text.length, spec.version >= 10 ? 11 : 9);
+    for (let i = 0; i + 1 < text.length; i += 2) {
+      const c1 = QR_ALPHANUMERIC_CHARS.indexOf(text[i]);
+      const c2 = QR_ALPHANUMERIC_CHARS.indexOf(text[i + 1]);
+      pushBits(c1 * 45 + c2, 11);
+    }
+    if (text.length % 2 === 1) {
+      pushBits(QR_ALPHANUMERIC_CHARS.indexOf(text[text.length - 1]), 6);
+    }
+  } else {
+    pushBits(0b0100, 4); // Byte mode
+    pushBits(payloadBytes.length, spec.version >= 10 ? 16 : 8);
+    for (const b of payloadBytes) {
+      pushBits(b, 8);
+    }
   }
 
   const maxDataBits = spec.totalDataBytes * 8;
@@ -398,7 +528,7 @@ export function buildQrMatrix(text: string): number[][] {
       row.map((val, c) => (reserved[r][c] ? val : maskFns[m](r, c) ? val ^ 1 : val))
     );
 
-    const fmt = encodeFormatInfo(m);
+    const fmt = encodeFormatInfo(m, eccLevel);
     for (let i = 0; i < 15; i++) {
       const bit = (fmt >> i) & 1;
       // Horizontal
@@ -420,7 +550,11 @@ export function buildQrMatrix(text: string): number[][] {
   }
 
   void bestMask;
-  return bestGrid;
+  return { matrix: bestGrid, version: spec.version };
+}
+
+export function buildQrMatrix(text: string, eccLevel: QrEccLevel = "M"): number[][] {
+  return buildQrMatrixWithMeta(text, eccLevel).matrix;
 }
 
 function evaluateQrPenalty(grid: number[][]): number {
@@ -483,31 +617,45 @@ function evaluateQrPenalty(grid: number[][]): number {
 
 export function generateQrSvg(
   text: string,
-  options: { pixelSize?: number; margin?: number } = {}
+  options: {
+    pixelSize?: number;
+    margin?: number;
+    eccLevel?: QrEccLevel;
+    physicalSizeMm?: number;
+  } = {}
 ): BarcodeSvgResult {
   const pixelSize = options.pixelSize ?? 6;
   const margin = options.margin ?? 4;
-  const matrix = buildQrMatrix(text);
+  const eccLevel = options.eccLevel ?? "M";
+  const { matrix, version } = buildQrMatrixWithMeta(text, eccLevel);
   const size = matrix.length;
   const totalDim = (size + margin * 2) * pixelSize;
 
+  // Merge horizontally contiguous dark modules into single rects for lighter, cleaner SVGs
   const rects: string[] = [];
   for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+    let c = 0;
+    while (c < size) {
       if (matrix[r][c] === 1) {
+        const startC = c;
+        while (c < size && matrix[r][c] === 1) c++;
         rects.push(
-          `<rect x="${(c + margin) * pixelSize}" y="${(r + margin) * pixelSize}" width="${pixelSize}" height="${pixelSize}" fill="#0f172a"/>`
+          `<rect x="${(startC + margin) * pixelSize}" y="${(r + margin) * pixelSize}" width="${(c - startC) * pixelSize}" height="${pixelSize}" fill="#0f172a"/>`
         );
+      } else {
+        c++;
       }
     }
   }
 
+  const dimAttr = options.physicalSizeMm ? `${options.physicalSizeMm}mm` : `${totalDim}`;
+
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalDim} ${totalDim}" width="${totalDim}" height="${totalDim}" shape-rendering="crispEdges">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalDim} ${totalDim}" width="${dimAttr}" height="${dimAttr}" shape-rendering="crispEdges">`,
     `<rect width="${totalDim}" height="${totalDim}" fill="#ffffff"/>`,
     ...rects,
     `</svg>`,
   ].join("");
 
-  return { svg, width: totalDim, height: totalDim };
+  return { svg, width: totalDim, height: totalDim, version, matrixSize: size };
 }

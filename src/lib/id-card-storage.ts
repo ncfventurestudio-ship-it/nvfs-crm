@@ -333,8 +333,19 @@ export function validateIdCardUpload(
   };
 }
 
-export function generateShareToken(): string {
-  return crypto.randomBytes(9).toString("base64url");
+const SHORT_TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/**
+ * Generates a compact 6-character URL-safe token (~34.2 billion combinations)
+ * omitting visually ambiguous characters (0, O, 1, l, I) so short QR/barcodes
+ * stay small enough to print on physical ID cards.
+ */
+export function generateShareToken(length = 6): string {
+  let token = "";
+  for (let i = 0; i < length; i++) {
+    token += SHORT_TOKEN_ALPHABET[crypto.randomInt(SHORT_TOKEN_ALPHABET.length)];
+  }
+  return token;
 }
 
 /**

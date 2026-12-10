@@ -12,6 +12,7 @@ import {
   BarcodeStudioModal,
   IdCardFileRecord,
 } from "@/modules/id-cards/barcode-studio-modal";
+import { buildShortIdCardUrl } from "@/lib/barcode-generator";
 import {
   HardDrive,
   FolderPlus,
@@ -341,7 +342,7 @@ export function IdCardDriveView() {
 
   const getShareUrl = (shareToken: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    return `${origin}/id/${shareToken}`;
+    return buildShortIdCardUrl(origin, shareToken);
   };
 
   const handleCopyLink = async (file: IdCardFileRecord) => {

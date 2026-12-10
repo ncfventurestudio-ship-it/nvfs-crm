@@ -2,12 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveIdCardFileBuffer } from "@/lib/id-card-storage";
 import { IdCardDriveService } from "@/services/id-card-drive.service";
 import { isNareeMysqlConfigured, runWithDbTarget } from "@/lib/db";
+import { verifyIdCardViewGrant } from "@/lib/id-card-view-session";
 import path from "path";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Serves the exact original ID card image or PDF inline for barcode scan redirects.
+ * Serves the original ID card image or PDF inline ONLY during an active
+ * 30-second barcode scan session (`?grant=...`). Public downloads are disabled
+ * and caching is strictly forbidden (`no-store`).
  */
 export async function GET(
   req: NextRequest,
@@ -21,11 +24,30 @@ export async function GET(
       return new NextResponse("Invalid ID card token", { status: 400 });
     }
 
-    let record = await runWithDbTarget("nfvs", () =>
+    const grant = req.nextUrl.searchParams.get("grant");
+    const verification = verifyIdCardViewGrant(cleanToken, grant);
+    if (!verification.valid) {
+      const status = verification.reason === "expired" ? 410 : 403;
+      const message =
+        verification.reason === "expired"
+          ? "Viewing session expired after 30 seconds. Please scan the ID card barcode again."
+          : "A valid 30-second barcode scan session is required to view this ID card.";
+      return new NextResponse(message, {
+        status,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, private, max-age=0",
+          Pragma: "no-cache",
+          Expires: "0",
+        },
+      });
+    }
+
+    let record = await runWithDbTarget(verification.dbTarget, () =>
       IdCardDriveService.getFileByShareToken(cleanToken)
     );
     if (!record && isNareeMysqlConfigured()) {
-      record = await runWithDbTarget("naree", () =>
+      const fallbackTarget = verification.dbTarget === "nfvs" ? "naree" : "nfvs";
+      record = await runWithDbTarget(fallbackTarget, () =>
         IdCardDriveService.getFileByShareToken(cleanToken)
       ).catch(() => null);
     }
@@ -41,25 +63,30 @@ export async function GET(
 
     const fileBuffer = await resolveIdCardFileBuffer(record);
     if (!fileBuffer) {
-      return new NextResponse("Original ID card file content not found. Please re-upload this card in the CRM.", {
-        status: 404,
-      });
+      return new NextResponse(
+        "Original ID card file content not found. Please re-upload this card in the CRM.",
+        { status: 404 }
+      );
     }
 
-    const isDownload = req.nextUrl.searchParams.get("download") === "1";
-    const dispositionType = isDownload ? "attachment" : "inline";
-    const safeFileName = encodeURIComponent(path.basename(record.fileName || `id-card${record.fileExtension}`));
+    const safeFileName = encodeURIComponent(
+      path.basename(record.fileName || `id-card${record.fileExtension}`)
+    );
 
     const headers: Record<string, string> = {
       "Content-Type": record.mimeType || "application/octet-stream",
-      "Content-Disposition": `${dispositionType}; filename="${safeFileName}"; filename*=UTF-8''${safeFileName}`,
+      "Content-Disposition": `inline; filename="${safeFileName}"; filename*=UTF-8''${safeFileName}`,
       "Content-Length": String(fileBuffer.length),
-      "Cache-Control": "private, no-cache, must-revalidate",
+      "Cache-Control": "no-store, no-cache, must-revalidate, private, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
       "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow, noarchive",
     };
 
     if (record.mimeType === "image/svg+xml") {
-      headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+      headers["Content-Security-Policy"] =
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox";
     }
 
     return new NextResponse(new Uint8Array(fileBuffer), { status: 200, headers });
