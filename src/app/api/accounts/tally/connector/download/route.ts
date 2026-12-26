@@ -8,15 +8,23 @@ import { errorResponse } from "@/lib/api-response";
 export const dynamic = "force-dynamic";
 
 function resolveCrmBaseUrl(req: NextRequest): string {
+  // Always prefer the actual host the user downloaded the connector from (e.g. https://ncfvs.in)
+  // so stale env vars (like an old Netlify preview URL) can never break the connector bundle.
+  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const hostHeader = forwardedHost || req.headers.get("host")?.trim();
+  if (hostHeader) {
+    const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const isLocal = hostHeader.includes("localhost") || hostHeader.includes("127.0.0.1");
+    const proto = forwardedProto || (isLocal ? "http" : "https");
+    return `${proto}://${hostHeader}`.replace(/\/$/, "");
+  }
+
   const configured = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "").trim();
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured.replace(/\/$/, "");
   }
-  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const host = forwardedHost || req.headers.get("host") || new URL(req.url).host;
-  const proto = forwardedProto || (host.includes("localhost") || host.includes("127.0.0.1") ? "http" : "https");
-  return `${proto}://${host}`;
+
+  return new URL(req.url).origin.replace(/\/$/, "");
 }
 
 export async function POST(req: NextRequest) {

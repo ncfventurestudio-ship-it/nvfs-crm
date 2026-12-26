@@ -173,8 +173,9 @@ async function runCycle(config, state) {
   // 1. Pull pending queue & config from CRM
   const pullRes = await fetch(`${baseUrl}/api/accounts/tally/connector`, { headers });
   if (!pullRes.ok) {
-    console.error(`[Connector] Pull failed (${pullRes.status}): ${await pullRes.text()}`);
-    return;
+    const errText = (await pullRes.text()).replace(/\s+/g, " ").slice(0, 220);
+    console.error(`[Connector] Pull failed (HTTP ${pullRes.status}) from ${baseUrl}: ${errText}`);
+    return false;
   }
   const pullJson = await pullRes.json();
   const queueItems = pullJson?.data?.queueItems || [];
@@ -254,6 +255,7 @@ async function runCycle(config, state) {
   if (config.backupAutoDetect !== false) {
     await scanAndUploadBackups(config, state, config.tallyCompanyName || defaultMapping?.tallyCompanyName);
   }
+  return status === "CONNECTED" && pushRes.ok;
 }
 
 async function main() {
@@ -264,10 +266,12 @@ async function main() {
   }
   const state = loadJson(STATE_PATH, { uploadedBackups: [] });
   const intervalMs = Math.max(15000, Number(config.pollIntervalSeconds || 60) * 1000);
-  console.log(`NFVS CRM TallyPrime Windows Connector v${CONNECTOR_VERSION} starting (poll every ${intervalMs / 1000}s)...`);
+  console.log(`NFVS CRM TallyPrime Windows Connector v${CONNECTOR_VERSION} starting (CRM: ${config.crmBaseUrl}, poll every ${intervalMs / 1000}s)...`);
 
-  await runCycle(config, state);
-  if (process.argv.includes("--once")) return;
+  const ok = await runCycle(config, state);
+  if (process.argv.includes("--once")) {
+    process.exit(ok ? 0 : 1);
+  }
   setInterval(() => {
     runCycle(config, state).catch((e) => console.error("[Connector Cycle Error]:", e));
   }, intervalMs);

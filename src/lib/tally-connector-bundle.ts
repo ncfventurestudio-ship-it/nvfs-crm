@@ -179,7 +179,17 @@ set "STARTUP_VBS=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\$
 echo [3/4] Running live connection check with TallyPrime & CRM...
 echo.
 node connector.mjs --once
-echo.
+if errorlevel 1 (
+  echo.
+  echo ====================================================================
+  echo   [CHECK FAILED] The live test did not complete cleanly.
+  echo   Please review the message above before continuing:
+  echo   - Make sure TallyPrime is open with a company loaded
+  echo   - Make sure Port 9000 is enabled (F1 -^> Settings -^> Connectivity)
+  echo   - Make sure config.json has crmBaseUrl = ${params.crmBaseUrl.replace(/\/$/, "")}
+  echo ====================================================================
+  echo.
+)
 
 echo [4/4] Starting background TallyPrime sync agent...
 wscript.exe "%STARTUP_VBS%"
