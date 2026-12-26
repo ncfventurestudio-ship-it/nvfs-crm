@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextRequest } from "next/server";
 import { db, runWithDbTarget, DbTarget, isNareeMysqlConfigured } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isFinanceAuthorized } from "@/lib/auth";
 import { PERMISSIONS, Permission, hasPermission } from "@/lib/rbac";
 import { resolveAuthorizedOrgId, TenantIsolationError } from "@/lib/scope-guard";
 import { AuthenticatedUser } from "@/types";
@@ -34,16 +34,47 @@ export class TallyAuthError extends Error {
 
 /**
  * Evaluates a single granular Tally permission strictly against the user's role/DB permissions.
- * Does NOT auto-grant all Tally permissions to every Accounts employee.
+ * - SUPER_ADMIN always allowed.
+ * - If the user has explicit `tally:*` permission grants (or wildcard `*`), honor them strictly
+ *   so scoped accountants cannot escalate beyond assigned permissions.
+ * - Otherwise, fall back to role defaults (so CFO/ADMIN/CEO work even before DB permission rows
+ *   are seeded) and allow finance-authorized accounts staff baseline view/setup/backup access
+ *   without auto-granting destructive approve/post/restore/delete actions.
  */
 export function hasTallyPermission(user: AuthenticatedUser | null | undefined, perm: Permission): boolean {
   if (!user || !user.isActive) return false;
   if (user.roleCode === "SUPER_ADMIN") return true;
-  // If user has explicit DB permissions array, honor it strictly via hasPermission
-  return hasPermission(
-    { roleCode: user.roleCode, permissions: user.permissions },
-    perm
-  );
+
+  const perms = Array.isArray(user.permissions) ? user.permissions : [];
+  if (perms.includes("*") || perms.includes(perm)) return true;
+
+  const hasExplicitTallyGrants = perms.some((p) => p.startsWith("tally:"));
+  if (hasExplicitTallyGrants) {
+    return false;
+  }
+
+  // No explicit tally:* overrides in DB -> evaluate role defaults
+  if (hasPermission(user.roleCode as any, perm)) {
+    return true;
+  }
+
+  // Finance/Accounts staff (e.g. Senior Accountant & Ledger Specialist) without seeded tally:* rows
+  if (perm === TALLY_PERMISSIONS.VIEW && isFinanceAuthorized(user, false)) {
+    return true;
+  }
+
+  const financeWriteSafe: Permission[] = [
+    TALLY_PERMISSIONS.CONFIGURE,
+    TALLY_PERMISSIONS.INVOICE_UPLOAD,
+    TALLY_PERMISSIONS.ENTRY_EDIT,
+    TALLY_PERMISSIONS.BACKUP_MANAGE,
+    TALLY_PERMISSIONS.BACKUP_DOWNLOAD,
+  ];
+  if (financeWriteSafe.includes(perm) && isFinanceAuthorized(user, true)) {
+    return true;
+  }
+
+  return false;
 }
 
 /**
