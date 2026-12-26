@@ -2,24 +2,33 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { TrendingUp, Printer, Download, Loader2, ArrowLeft } from "lucide-react";
+import { TrendingUp, Printer, Loader2, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { FiscalYearSelect } from "@/modules/accounts/components/fiscal-year-select";
 
 function ProfitAndLossInner() {
   const searchParams = useSearchParams();
   const isBudgetView = searchParams.get("view") === "budgets";
+  const initialFy = searchParams.get("fy") || "";
+  const [selectedFy, setSelectedFy] = useState(initialFy);
   const [report, setReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/accounts/reports?type=PROFIT_LOSS")
+    setLoading(true);
+    const qs = new URLSearchParams({ type: "PROFIT_LOSS" });
+    if (selectedFy) qs.set("fy", selectedFy);
+    fetch(`/api/accounts/reports?${qs.toString()}`)
       .then((r) => r.json())
       .then((res) => {
-        if (res.success) setReport(res.data);
+        if (res.success) {
+          setReport(res.data);
+          if (!selectedFy && res.data?.fiscalYear) setSelectedFy(res.data.fiscalYear);
+        }
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectedFy]);
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;
 
@@ -49,6 +58,13 @@ function ProfitAndLossInner() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {report?.availableYears && (
+            <FiscalYearSelect
+              value={selectedFy}
+              options={report.availableYears}
+              onChange={setSelectedFy}
+            />
+          )}
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"

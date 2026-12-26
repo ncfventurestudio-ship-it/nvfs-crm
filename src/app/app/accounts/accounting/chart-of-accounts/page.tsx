@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { BookOpenCheck, Plus, Search, Filter, Loader2, ArrowUpRight, ArrowDownRight, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { BookOpenCheck, Plus, Search, Loader2, Trash2, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  getGroupLabel,
+  getSubgroupLabel,
+} from "@/modules/accounts/constants/account-groups";
+import { CreateLedgerModal } from "@/modules/accounts/components/create-ledger-modal";
 
 export default function ChartOfAccountsPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -10,15 +16,10 @@ export default function ChartOfAccountsPage() {
   const [selectedType, setSelectedType] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    code: "",
-    name: "",
-    type: "ASSET",
-    subcategory: "CURRENT_ASSET",
-    description: "",
-    balance: 0,
-  });
+
+  const openNewAccountModal = () => {
+    setModalOpen(true);
+  };
 
   const fetchAccounts = async () => {
     setLoading(true);
@@ -40,27 +41,6 @@ export default function ChartOfAccountsPage() {
     return () => window.removeEventListener("accounts-data-mutated", onMutated);
   }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-    try {
-      const res = await fetch("/api/accounts/chart-of-accounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setModalOpen(false);
-        fetchAccounts();
-      } else {
-        setModalError(json.error?.message || "Failed to create account");
-      }
-    } catch (err: any) {
-      setModalError(err.message || "Network error");
-    }
-  };
-
   const handleDeleteAccount = async (id: string) => {
     if (!confirm("Delete this custom GL account?")) return;
     const res = await fetch(`/api/accounts/chart-of-accounts/${id}`, { method: "DELETE" });
@@ -74,11 +54,16 @@ export default function ChartOfAccountsPage() {
 
   const filtered = accounts.filter((a) => {
     const matchesType = selectedType === "ALL" || a.type === selectedType;
+    const q = search.toLowerCase();
+    const groupLabel = getGroupLabel(a.type, a.subcategory).toLowerCase();
+    const subgroupLabel = getSubgroupLabel(a.subcategory, a.type).toLowerCase();
     const matchesSearch =
       !search ||
-      a.name.toLowerCase().includes(search.toLowerCase()) ||
-      a.code.includes(search) ||
-      a.subcategory.toLowerCase().includes(search.toLowerCase());
+      a.name.toLowerCase().includes(q) ||
+      a.code.toLowerCase().includes(q) ||
+      (a.subcategory || "").toLowerCase().includes(q) ||
+      groupLabel.includes(q) ||
+      subgroupLabel.includes(q);
     return matchesType && matchesSearch;
   });
 
@@ -104,7 +89,7 @@ export default function ChartOfAccountsPage() {
           </p>
         </div>
         <button
-          onClick={() => setModalOpen(true)}
+          onClick={openNewAccountModal}
           className="flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-950/40 transition-colors"
         >
           <Plus className="h-4 w-4" />
@@ -151,8 +136,8 @@ export default function ChartOfAccountsPage() {
               <tr>
                 <th className="py-3 px-4">Account Code</th>
                 <th className="py-3 px-3">Account Name</th>
-                <th className="py-3 px-3">Type</th>
-                <th className="py-3 px-3">Subcategory</th>
+                <th className="py-3 px-3">Group</th>
+                <th className="py-3 px-3">Sub-Group</th>
                 <th className="py-3 px-3 text-right">Running Balance</th>
                 <th className="py-3 px-4 text-center">Status</th>
               </tr>
@@ -183,7 +168,7 @@ export default function ChartOfAccountsPage() {
                     <td className="py-3 px-3">
                       <span
                         className={cn(
-                          "px-2 py-0.5 rounded text-[10px] font-semibold uppercase",
+                          "px-2 py-0.5 rounded text-[10px] font-semibold uppercase whitespace-nowrap",
                           acc.type === "ASSET"
                             ? "bg-blue-500/10 text-blue-400 border border-blue-500/20"
                             : acc.type === "LIABILITY"
@@ -195,18 +180,25 @@ export default function ChartOfAccountsPage() {
                             : "bg-red-500/10 text-red-400 border border-red-500/20"
                         )}
                       >
-                        {acc.type}
+                        {getGroupLabel(acc.type, acc.subcategory)}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-slate-400 font-mono text-[11px]">
-                      {acc.subcategory.replace(/_/g, " ")}
+                    <td className="py-3 px-3 text-slate-400 text-[11px]">
+                      {getSubgroupLabel(acc.subcategory, acc.type)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
                       {formatCurrency(acc.balance)}
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="inline-flex items-center gap-2">
-                        <span className="text-[10px] text-emerald-400 font-medium">Active</span>
+                        <Link
+                          href={`/app/accounts/accounting/ledger-summary?accountId=${encodeURIComponent(acc.id)}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold text-cyan-400 hover:bg-cyan-500/10 transition-colors"
+                          title="View Ledger Entries"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>View</span>
+                        </Link>
                         {!acc.isSystem && (
                           <button
                             onClick={() => handleDeleteAccount(acc.id)}
@@ -226,95 +218,11 @@ export default function ChartOfAccountsPage() {
         </div>
       </div>
 
-      {/* New Account Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c] p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-              Add New General Ledger Account
-            </h3>
-            {modalError && (
-              <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
-                {modalError}
-              </div>
-            )}
-            <form onSubmit={handleCreate} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Account Code *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 1050"
-                  required
-                  value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Account Name *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Strategic Investment Fund"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">Account Type *</label>
-                  <select
-                    value={form.type}
-                    onChange={(e) => setForm({ ...form, type: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="ASSET">Asset</option>
-                    <option value="LIABILITY">Liability</option>
-                    <option value="EQUITY">Equity</option>
-                    <option value="INCOME">Income</option>
-                    <option value="EXPENSE">Expense</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">Subcategory *</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. CURRENT_ASSET"
-                    value={form.subcategory}
-                    onChange={(e) => setForm({ ...form, subcategory: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Opening Balance (₹)</label>
-                <input
-                  type="number"
-                  value={form.balance}
-                  onChange={(e) => setForm({ ...form, balance: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white font-mono"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                >
-                  Create Account
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreateLedgerModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSuccess={fetchAccounts}
+      />
     </div>
   );
 }

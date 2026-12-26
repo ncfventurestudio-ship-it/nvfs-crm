@@ -15,24 +15,32 @@ export async function GET(req: NextRequest) {
     const reportType = searchParams.get("type") || "PROFIT_LOSS";
     const startDate = searchParams.get("startDate") || undefined;
     const endDate = searchParams.get("endDate") || undefined;
+    const fy = searchParams.get("fy") || undefined;
+    const compareFy = searchParams.get("compareFy") || undefined;
 
     let reportData: any;
 
     switch (reportType) {
       case "PROFIT_LOSS":
-        reportData = await AccountsReportsService.getProfitAndLoss(user, startDate, endDate);
+        reportData = await AccountsReportsService.getProfitAndLoss(user, startDate, endDate, fy);
         break;
       case "BALANCE_SHEET":
-        reportData = await AccountsReportsService.getBalanceSheet(user, endDate);
+        reportData = await AccountsReportsService.getBalanceSheet(user, endDate, fy);
         break;
       case "TRIAL_BALANCE":
         reportData = await AccountsReportsService.getTrialBalance(user);
         break;
       case "CASH_FLOW":
-        reportData = await AccountsReportsService.getCashFlow(user);
+        reportData = await AccountsReportsService.getCashFlow(user, fy);
         break;
       case "TAX":
         reportData = await AccountsReportsService.getTaxReport(user);
+        break;
+      case "MONTHLY_SALES":
+        reportData = await AccountsReportsService.getMonthlySalesComparison(user, fy, compareFy);
+        break;
+      case "YEARLY_PROGRESS":
+        reportData = await AccountsReportsService.getYearlyProgressReport(user, fy);
         break;
       default:
         return errorResponse(`Unsupported report type: ${reportType}`, "BAD_REQUEST", 400);

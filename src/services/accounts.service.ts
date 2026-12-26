@@ -1600,7 +1600,7 @@ export class AccountsService {
         type: "Journal Entry",
         title: `Journal #${j.entryNumber}`,
         subtitle: `${j.reference || j.sourceType} • ₹${j.totalAmount.toLocaleString("en-IN")}`,
-        url: `/app/accounts/accounting/journals?id=${j.id}`,
+        url: `/app/accounts/accounting/ledger-summary?tab=transactions`,
         status: j.status,
         companyId: j.organizationId,
         companyName: j.organization.name,

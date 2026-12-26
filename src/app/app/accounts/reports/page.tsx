@@ -17,6 +17,20 @@ import {
 export default function AccountsReportsHubPage() {
   const reports = [
     {
+      title: "Yearly Accounts & Progress",
+      desc: "Multi-year accounts archive with a year selector to track sales, profit, collections, and balance sheet progress.",
+      href: "/app/accounts/reports/yearly-progress",
+      icon: TrendingUp,
+      color: "text-purple-500 bg-purple-500/10",
+    },
+    {
+      title: "Monthly Sales & Comparison",
+      desc: "Month-by-month sales, collections, purchases, expenses, and profit with interactive YoY comparison graphs.",
+      href: "/app/accounts/reports/monthly-sales",
+      icon: FileBarChart,
+      color: "text-cyan-500 bg-cyan-500/10",
+    },
+    {
       title: "Profit & Loss Statement",
       desc: "Income, cost of goods sold, gross profit, operating overheads, and net margin.",
       href: "/app/accounts/reports/profit-loss",

@@ -1,22 +1,33 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { Landmark, Printer, Loader2, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { FiscalYearSelect } from "@/modules/accounts/components/fiscal-year-select";
 
-export default function CashFlowReportPage() {
+function CashFlowInner() {
+  const searchParams = useSearchParams();
+  const initialFy = searchParams.get("fy") || "";
+  const [selectedFy, setSelectedFy] = useState(initialFy);
   const [report, setReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/accounts/reports?type=CASH_FLOW")
+    setLoading(true);
+    const qs = new URLSearchParams({ type: "CASH_FLOW" });
+    if (selectedFy) qs.set("fy", selectedFy);
+    fetch(`/api/accounts/reports?${qs.toString()}`)
       .then((r) => r.json())
       .then((res) => {
-        if (res.success) setReport(res.data);
+        if (res.success) {
+          setReport(res.data);
+          if (!selectedFy && res.data?.fiscalYear) setSelectedFy(res.data.fiscalYear);
+        }
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectedFy]);
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;
 
@@ -43,13 +54,22 @@ export default function CashFlowReportPage() {
             Cash generated and utilized across Operating, Investing, and Financing activities.
           </p>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
-        >
-          <Printer className="h-3.5 w-3.5" />
-          <span>Print Statement</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {report?.availableYears && (
+            <FiscalYearSelect
+              value={selectedFy}
+              options={report.availableYears}
+              onChange={setSelectedFy}
+            />
+          )}
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>Print Statement</span>
+          </button>
+        </div>
       </div>
 
       {loading || !report ? (
@@ -61,7 +81,9 @@ export default function CashFlowReportPage() {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c101c] p-6 shadow-xs max-w-4xl mx-auto space-y-6">
           <div className="text-center pb-4 border-b border-slate-200 dark:border-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Cash Flow Statement</h2>
-            <p className="text-xs text-slate-400 font-mono">Currency: INR (₹)</p>
+            <p className="text-xs text-slate-400 font-mono">
+              {report.period ? `Period: ${report.period.start} to ${report.period.end} • ` : ""}Currency: INR (₹)
+            </p>
           </div>
 
           <div className="space-y-3">
@@ -129,5 +151,13 @@ export default function CashFlowReportPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function CashFlowReportPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-xs text-slate-400">Loading Cash Flow...</div>}>
+      <CashFlowInner />
+    </Suspense>
   );
 }

@@ -4,6 +4,7 @@ import { db, isDbCircuitOpen, recordDbFailure } from "@/lib/db";
 import { AccountsService } from "@/services/accounts.service";
 import { AccountsStore } from "@/lib/accounts-store";
 import { successResponse, errorResponse } from "@/lib/api-response";
+import { getGroupById, getGroupBySubgroup } from "@/modules/accounts/constants/account-groups";
 
 export async function GET(req: NextRequest) {
   try {
@@ -54,10 +55,15 @@ export async function POST(req: NextRequest) {
     const orgId = AccountsService.getOrgId(user);
 
     const body = await req.json();
-    const { code, name, type, subcategory, description, balance } = body;
+    const { code, name, groupId, description, balance } = body;
+    const resolvedGroup =
+      (groupId ? getGroupById(groupId) : undefined) ||
+      getGroupBySubgroup(body.subcategory, body.type);
+    const type = body.type || resolvedGroup?.type;
+    const subcategory = body.subcategory || resolvedGroup?.defaultSubgroup;
 
     if (!code || !name || !type || !subcategory) {
-      return errorResponse("Code, Name, Type, and Subcategory are required", "BAD_REQUEST", 400);
+      return errorResponse("Code, Name, Group, and Sub-Group are required", "BAD_REQUEST", 400);
     }
 
     if (isDbCircuitOpen()) {

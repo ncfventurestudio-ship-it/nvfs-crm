@@ -1,22 +1,33 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { Scale, Printer, Loader2, ArrowLeft, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
+import { FiscalYearSelect } from "@/modules/accounts/components/fiscal-year-select";
 
-export default function BalanceSheetPage() {
+function BalanceSheetInner() {
+  const searchParams = useSearchParams();
+  const initialFy = searchParams.get("fy") || "";
+  const [selectedFy, setSelectedFy] = useState(initialFy);
   const [report, setReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/accounts/reports?type=BALANCE_SHEET")
+    setLoading(true);
+    const qs = new URLSearchParams({ type: "BALANCE_SHEET" });
+    if (selectedFy) qs.set("fy", selectedFy);
+    fetch(`/api/accounts/reports?${qs.toString()}`)
       .then((r) => r.json())
       .then((res) => {
-        if (res.success) setReport(res.data);
+        if (res.success) {
+          setReport(res.data);
+          if (!selectedFy && res.data?.fiscalYear) setSelectedFy(res.data.fiscalYear);
+        }
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectedFy]);
 
   const formatCurrency = (val: number) => `₹${Math.round(val || 0).toLocaleString("en-IN")}`;
 
@@ -43,13 +54,22 @@ export default function BalanceSheetPage() {
             Complete financial condition verifying standard accounting equation: Assets = Liabilities + Equity.
           </p>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
-        >
-          <Printer className="h-3.5 w-3.5" />
-          <span>Print Statement</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {report?.availableYears && (
+            <FiscalYearSelect
+              value={selectedFy}
+              options={report.availableYears}
+              onChange={setSelectedFy}
+            />
+          )}
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>Print Statement</span>
+          </button>
+        </div>
       </div>
 
       {loading || !report ? (
@@ -162,5 +182,13 @@ export default function BalanceSheetPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function BalanceSheetPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-xs text-slate-400">Loading Balance Sheet...</div>}>
+      <BalanceSheetInner />
+    </Suspense>
   );
 }

@@ -27,7 +27,6 @@ import {
   Users,
   CheckSquare,
   Sparkles,
-  BookOpenCheck,
 } from "lucide-react";
 import { AccountsDashboardData } from "@/services/accounts.service";
 import { cn } from "@/lib/utils";
@@ -43,6 +42,7 @@ import { RequestWidget } from "@/components/dashboard/widgets/RequestWidget";
 import { OnDutyWidget } from "@/components/dashboard/widgets/OnDutyWidget";
 import { QuickActionsWidget } from "@/components/dashboard/widgets/QuickActionsWidget";
 import { PageHeader } from "@/components/layout/page-header";
+import { TallyOverviewStrip } from "@/modules/accounts/components/tally/tally-overview-strip";
 
 interface AccountsDashboardViewProps {
   data: AccountsDashboardData;
@@ -133,7 +133,7 @@ export function AccountsDashboardView({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Direct access to Stock Adjustments (Quantity & Value), Manual Journals, Fixed Assets, and GST Filing
+                Direct access to Stock Adjustments (Quantity & Value), Fixed Assets, and GST Filing
               </p>
             </div>
           </div>
@@ -143,13 +143,6 @@ export function AccountsDashboardView({
               <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs transition-colors">
                 <Plus className="h-3.5 w-3.5" />
                 <span>New Adjustment</span>
-              </button>
-            </Link>
-
-            <Link href="/app/accounts/accounting/journals">
-              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors">
-                <BookOpenCheck className="h-3.5 w-3.5 text-blue-500" />
-                <span>Manual Journal</span>
               </button>
             </Link>
 
@@ -169,6 +162,9 @@ export function AccountsDashboardView({
           </div>
         </div>
       </div>
+
+      {/* TALLYPRIME AUTOMATION & BACKUP STATUS STRIP */}
+      <TallyOverviewStrip />
 
       {/* CONSOLIDATED MODE BANNER — shown when viewing All Companies */}
       {data.isConsolidated && data.companyBreakdown && data.companyBreakdown.length > 0 && (

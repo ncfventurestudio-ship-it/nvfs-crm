@@ -1,0 +1,9 @@
+{
+  "crmBaseUrl": "https://your-nfvs-crm-domain.com",
+  "connectorToken": "tly_REPLACE_WITH_COMPANY_TOKEN_FROM_ACCOUNTS_TALLY_PANEL",
+  "tallyUrl": "http://127.0.0.1:9000",
+  "tallyCompanyName": "",
+  "backupFolderPath": "C:\\TallyPrime\\Data\\Backups",
+  "backupAutoDetect": true,
+  "pollIntervalSeconds": 60
+}

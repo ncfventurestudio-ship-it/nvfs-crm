@@ -11,7 +11,6 @@ import {
   ChevronDown,
   FileText,
   CreditCard,
-  BookOpenCheck,
   Receipt,
   Users,
   Briefcase,
@@ -342,7 +341,6 @@ export function AccountsHeader({
                 { label: "Record Payment", icon: CreditCard, type: "PAYMENT" },
                 { label: "New Customer", icon: Users, type: "CUSTOMER" },
                 { label: "New Vendor", icon: Briefcase, type: "VENDOR" },
-                { label: "Journal Entry", icon: BookOpenCheck, type: "JOURNAL" },
                 { label: "Bank Transfer", icon: Landmark, type: "TRANSFER" },
               ].map((item) => {
                 const Icon = item.icon;

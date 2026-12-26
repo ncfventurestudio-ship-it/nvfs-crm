@@ -111,6 +111,18 @@ model Organization {
   taxRates             TaxRate[]
   accountingSetting    AccountingSetting?
 
+  // TallyPrime Integration & Tax Automation (inside Accounts module)
+  tallyConnection      TallyConnection?
+  tallyCompanyMappings TallyCompanyMapping[]
+  tallyLedgers         TallyLedger[]
+  tallyMasterItems     TallyMasterItem[]
+  tallyInvoiceImports  TallyInvoiceImport[]
+  tallyVouchers        TallyVoucher[]
+  tallySyncJobs        TallySyncJob[]
+  tallySyncQueueItems  TallySyncQueueItem[]
+  tallyBackups         TallyBackup[]
+  tallyBackupRestores  TallyBackupRestoreLog[]
+
   // Company ID Card Drive
   idCardFolders        IdCardFolder[]
   idCardFiles          IdCardFile[]
@@ -1243,6 +1255,8 @@ model Lead {
   @@index([organizationId, createdAt])
 }
 
+
+
 // ==========================================
 // 28. CRM: SALES OPPORTUNITY / DEAL PIPELINE
 // ==========================================
@@ -1285,6 +1299,8 @@ model Opportunity {
   @@index([organizationId, expectedCloseDate])
   @@index([organizationId, createdAt])
 }
+
+
 
 // ==========================================
 // 29. CRM: CUSTOMER 360 ACTIVITY TIMELINE
@@ -3289,6 +3305,7 @@ model Account {
 
   journalLines   JournalLine[]
   bankAccount    BankAccount?
+  tallyLedgers   TallyLedger[]
 
   @@unique([organizationId, code])
   @@index([organizationId])
@@ -3642,6 +3659,356 @@ model IdCardFile {
   @@index([employeeId])
   @@index([shareToken])
   @@index([organizationId, createdAt])
+}
+
+// ==========================================
+// TALLYPRIME INTEGRATION & TAX AUTOMATION
+// ==========================================
+
+model TallyConnection {
+  id                     String       @id @default(cuid())
+  organizationId         String       @unique
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connectorName          String       @default("TallyPrime Windows Connector") @db.VarChar(191)
+  connectorId            String?      @db.VarChar(191)
+  connectorTokenHash     String?      @db.VarChar(128)
+  connectorTokenPrefix   String?      @db.VarChar(24)
+  connectorVersion       String?      @db.VarChar(64)
+  host                   String       @default("http://127.0.0.1") @db.VarChar(191)
+  port                   Int          @default(9000)
+  tallyVersion           String?      @db.VarChar(64)
+  status                 String       @default("DISCONNECTED") @db.VarChar(32) // CONNECTED, DISCONNECTED, ERROR, TESTING
+  isEnabled              Boolean      @default(false)
+  autoSyncEnabled        Boolean      @default(false)
+  syncIntervalMinutes    Int          @default(60)
+  syncDirection          String       @default("BIDIRECTIONAL") @db.VarChar(32) // CRM_TO_TALLY, TALLY_TO_CRM, BIDIRECTIONAL
+  nextScheduledSyncAt    DateTime?
+  lastHeartbeatAt        DateTime?
+  lastSuccessfulSyncAt   DateTime?
+  lastLatencyMs          Int?
+  lastError              String?      @db.LongText
+  backupFolderPath       String?      @db.LongText
+  backupAutoDetect       Boolean      @default(true)
+  backupRetentionCount   Int          @default(15)
+  backupRetentionDays    Int          @default(90)
+  metadata               String?      @db.LongText
+  createdById            String?      @db.VarChar(191)
+  updatedById            String?      @db.VarChar(191)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([connectorId])
+}
+
+model TallyCompanyMapping {
+  id                  String        @id @default(cuid())
+  organizationId      String
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tallyCompanyName    String        @db.VarChar(191)
+  tallyCompanyGuid    String?       @db.VarChar(191)
+  tallyCompanyNumber  String?       @db.VarChar(64)
+  financialYearFrom   DateTime?
+  booksFrom           DateTime?
+  gstin               String?       @db.VarChar(32)
+  state               String?       @db.VarChar(100)
+  currency            String        @default("INR") @db.VarChar(16)
+  isDefault           Boolean       @default(false)
+  isActive            Boolean       @default(true)
+  lastDetectedAt      DateTime?
+  lastSyncedAt        DateTime?
+  metadata            String?       @db.LongText
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  backups             TallyBackup[]
+
+  @@unique([organizationId, tallyCompanyName])
+  @@index([organizationId])
+  @@index([isActive])
+}
+
+model TallyLedger {
+  id                    String       @id @default(cuid())
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accountId             String?
+  account               Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  name                  String       @db.VarChar(191)
+  alias                 String?      @db.VarChar(191)
+  parentGroup           String       @db.VarChar(191)
+  groupCategory         String       @default("ASSET") @db.VarChar(32) // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+  openingBalance        Float        @default(0.0)
+  closingBalance        Float        @default(0.0)
+  balanceType           String       @default("DR") @db.VarChar(8) // DR, CR
+  gstin                 String?      @db.VarChar(32)
+  gstRegistrationType   String?      @db.VarChar(64)
+  state                 String?      @db.VarChar(100)
+  isBillWise            Boolean      @default(false)
+  tallyGuid             String?      @db.VarChar(191)
+  alterId               String?      @db.VarChar(64)
+  syncStatus            String       @default("SYNCED") @db.VarChar(32) // SYNCED, PENDING, MODIFIED, ERROR
+  lastSyncedAt          DateTime?
+  metadata              String?      @db.LongText
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([accountId])
+  @@index([parentGroup])
+  @@index([groupCategory])
+}
+
+model TallyMasterItem {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  masterType      String       @db.VarChar(32) // LEDGER_GROUP, STOCK_ITEM, VOUCHER_TYPE, UNIT, COST_CENTER
+  name            String       @db.VarChar(191)
+  parentName      String?      @db.VarChar(191)
+  code            String?      @db.VarChar(64)
+  hsnSacCode      String?      @db.VarChar(32)
+  gstRate         Float        @default(0.0)
+  unit            String?      @db.VarChar(32)
+  openingQty      Float        @default(0.0)
+  openingRate     Float        @default(0.0)
+  openingValue    Float        @default(0.0)
+  crmEntityType   String?      @db.VarChar(64) // PRODUCT, ACCOUNT, TAX_RATE, VOUCHER_TYPE
+  crmEntityId     String?      @db.VarChar(191)
+  tallyGuid       String?      @db.VarChar(191)
+  alterId         String?      @db.VarChar(64)
+  syncStatus      String       @default("SYNCED") @db.VarChar(32)
+  lastSyncedAt    DateTime?
+  metadata        String?      @db.LongText
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([organizationId, masterType, name])
+  @@index([organizationId])
+  @@index([masterType])
+  @@index([crmEntityId])
+}
+
+model TallyInvoiceImport {
+  id                      String       @id @default(cuid())
+  organizationId          String
+  organization            Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceType             String       @db.VarChar(16) // PURCHASE, SALES
+  fileName                String       @db.LongText
+  mimeType                String       @db.VarChar(191)
+  fileExtension           String       @db.VarChar(16)
+  fileSize                Int          @default(0)
+  sha256Hash              String       @db.VarChar(64)
+  storagePath             String       @db.LongText
+  extractionMethod        String       @default("OCR_HEURISTIC") @db.VarChar(32) // OCR_HEURISTIC, SPREADSHEET_PARSER, CSV_PARSER, PDF_TEXT, AI_VISION
+  extractionStatus        String       @default("UPLOADED") @db.VarChar(32) // UPLOADED, PROCESSING, EXTRACTED, NEEDS_REVIEW, APPROVED, POSTED, FAILED, REJECTED
+  confidenceScore         Float        @default(0.0)
+  rawExtractedText        String?      @db.LongText
+  extractedData           String?      @db.LongText // JSON payload
+  partyName               String?      @db.VarChar(191)
+  partyGstin              String?      @db.VarChar(32)
+  invoiceNumber           String?      @db.VarChar(128)
+  invoiceDate             DateTime?
+  placeOfSupply           String?      @db.VarChar(100)
+  subtotal                Float        @default(0.0)
+  cgstAmount              Float        @default(0.0)
+  sgstAmount              Float        @default(0.0)
+  igstAmount              Float        @default(0.0)
+  cessAmount              Float        @default(0.0)
+  totalAmount             Float        @default(0.0)
+  suggestedLedgerMappings String?      @db.LongText // JSON
+  verifiedLedgerMappings  String?      @db.LongText // JSON
+  duplicateOfId           String?      @db.VarChar(191)
+  generatedVoucherId      String?      @db.VarChar(191)
+  errorMessage            String?      @db.LongText
+  uploadedById            String?      @db.VarChar(191)
+  uploadedByName          String?      @db.VarChar(191)
+  approvedById            String?      @db.VarChar(191)
+  approvedByName          String?      @db.VarChar(191)
+  approvedAt              DateTime?
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([invoiceType])
+  @@index([extractionStatus])
+  @@index([sha256Hash])
+  @@index([organizationId, invoiceNumber])
+}
+
+model TallyVoucher {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  voucherNumber    String       @db.VarChar(128)
+  voucherType      String       @db.VarChar(32) // PURCHASE, SALES, PAYMENT, RECEIPT, CONTRA, JOURNAL, CREDIT_NOTE, DEBIT_NOTE
+  voucherDate      DateTime     @default(now())
+  reference        String?      @db.VarChar(191)
+  partyName        String?      @db.VarChar(191)
+  partyGstin       String?      @db.VarChar(32)
+  narration        String?      @db.LongText
+  subtotal         Float        @default(0.0)
+  cgstAmount       Float        @default(0.0)
+  sgstAmount       Float        @default(0.0)
+  igstAmount       Float        @default(0.0)
+  cessAmount       Float        @default(0.0)
+  totalAmount      Float        @default(0.0)
+  entries          String       @db.LongText // JSON double-entry lines
+  status           String       @default("DRAFT") @db.VarChar(32) // DRAFT, PENDING_APPROVAL, APPROVED, REJECTED, QUEUED, SYNCING, SYNCED, FAILED
+  sourceType       String       @default("MANUAL") @db.VarChar(32) // MANUAL, INVOICE_IMPORT, CRM_INVOICE, CRM_BILL, CRM_PAYMENT, CRM_JOURNAL, TALLY_IMPORT
+  sourceId         String?      @db.VarChar(191)
+  tallyGuid        String?      @db.VarChar(191)
+  tallyMasterId    String?      @db.VarChar(64)
+  tallyAlterId     String?      @db.VarChar(64)
+  idempotencyKey   String       @db.VarChar(191)
+  syncDirection    String       @default("CRM_TO_TALLY") @db.VarChar(32)
+  syncAttempts     Int          @default(0)
+  lastError        String?      @db.LongText
+  rejectionReason  String?      @db.LongText
+  createdById      String?      @db.VarChar(191)
+  createdByName    String?      @db.VarChar(191)
+  approvedById     String?      @db.VarChar(191)
+  approvedByName   String?      @db.VarChar(191)
+  approvedAt       DateTime?
+  postedAt         DateTime?
+  syncedAt         DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId])
+  @@index([voucherType])
+  @@index([status])
+  @@index([voucherDate])
+  @@index([sourceId])
+}
+
+model TallySyncJob {
+  id                String               @id @default(cuid())
+  organizationId    String
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  direction         String               @db.VarChar(32) // CRM_TO_TALLY, TALLY_TO_CRM, BIDIRECTIONAL, MASTER_IMPORT, BACKUP_UPLOAD
+  entityType        String               @default("ALL") @db.VarChar(32) // ALL, COMPANIES, LEDGERS, LEDGER_GROUPS, STOCK_ITEMS, VOUCHER_TYPES, VOUCHERS, BACKUPS
+  triggerType       String               @default("MANUAL") @db.VarChar(32) // MANUAL, SCHEDULED, CONNECTOR, RETRY
+  status            String               @default("QUEUED") @db.VarChar(32) // QUEUED, RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED
+  totalRecords      Int                  @default(0)
+  processedCount    Int                  @default(0)
+  createdCount      Int                  @default(0)
+  updatedCount      Int                  @default(0)
+  skippedDuplicates Int                  @default(0)
+  failedCount       Int                  @default(0)
+  payloadSummary    String?              @db.LongText
+  errorLog          String?              @db.LongText
+  triggeredById     String?              @db.VarChar(191)
+  triggeredByName   String?              @db.VarChar(191)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  queueItems        TallySyncQueueItem[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([direction])
+  @@index([createdAt])
+}
+
+model TallySyncQueueItem {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  syncJobId      String?
+  syncJob        TallySyncJob? @relation(fields: [syncJobId], references: [id], onDelete: SetNull)
+  entityType     String        @db.VarChar(32) // VOUCHER, LEDGER, STOCK_ITEM, MASTER
+  entityId       String        @db.VarChar(191)
+  direction      String        @default("CRM_TO_TALLY") @db.VarChar(32)
+  operation      String        @default("UPSERT") @db.VarChar(32) // CREATE, UPDATE, UPSERT, DELETE
+  idempotencyKey String        @db.VarChar(191)
+  payload        String?       @db.LongText
+  status         String        @default("PENDING") @db.VarChar(32) // PENDING, PROCESSING, COMPLETED, FAILED, DEAD_LETTER
+  attemptCount   Int           @default(0)
+  maxAttempts    Int           @default(3)
+  nextRetryAt    DateTime?
+  lastError      String?       @db.LongText
+  processedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([entityType, entityId])
+  @@index([syncJobId])
+}
+
+model TallyBackup {
+  id                 String                  @id @default(cuid())
+  organizationId     String
+  organization       Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  companyMappingId   String?
+  companyMapping     TallyCompanyMapping?    @relation(fields: [companyMappingId], references: [id], onDelete: SetNull)
+  tallyCompanyName   String?                 @db.VarChar(191)
+  versionNumber      Int                     @default(1)
+  fileName           String                  @db.LongText
+  originalPath       String?                 @db.LongText
+  storagePath        String                  @db.LongText
+  fileSize           Int                     @default(0)
+  sha256Hash         String                  @db.VarChar(64)
+  verifiedChecksum   String?                 @db.VarChar(64)
+  isVerified         Boolean                 @default(false)
+  isProtected        Boolean                 @default(false) // true for latest verified backup - never overwrite/delete
+  supabaseMirrored   Boolean                 @default(false)
+  supabaseRef        String?                 @db.VarChar(191)
+  source             String                  @default("MANUAL_UPLOAD") @db.VarChar(32) // AUTO_CONNECTOR, MANUAL_UPLOAD, PRE_RESTORE_SNAPSHOT
+  status             String                  @default("VERIFIED") @db.VarChar(32) // UPLOADING, VERIFIED, FAILED, RESTORE_PENDING, RESTORED, DELETED
+  retentionPolicyTag String?                 @db.VarChar(64)
+  backupDate         DateTime                @default(now())
+  notes              String?                 @db.LongText
+  errorMessage       String?                 @db.LongText
+  uploadedById       String?                 @db.VarChar(191)
+  uploadedByName     String?                 @db.VarChar(191)
+  verifiedAt         DateTime?
+  restoredAt         DateTime?
+  restoredById       String?                 @db.VarChar(191)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  restoreLogs        TallyBackupRestoreLog[]
+
+  @@index([organizationId])
+  @@index([companyMappingId])
+  @@index([status])
+  @@index([isVerified, isProtected])
+  @@index([sha256Hash])
+  @@index([organizationId, versionNumber])
+}
+
+model TallyBackupRestoreLog {
+  id                  String       @id @default(cuid())
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  backupId            String
+  backup              TallyBackup  @relation(fields: [backupId], references: [id], onDelete: Cascade)
+  requestedById       String       @db.VarChar(191)
+  requestedByName     String?      @db.VarChar(191)
+  approvedById        String?      @db.VarChar(191)
+  approvedByName      String?      @db.VarChar(191)
+  targetFolder        String       @db.LongText
+  preRestoreBackupId  String?      @db.VarChar(191)
+  status              String       @default("REQUESTED") @db.VarChar(32) // REQUESTED, APPROVED, IN_PROGRESS, COMPLETED, FAILED, REJECTED
+  safetyCheckPassed   Boolean      @default(false)
+  checksumVerified    Boolean      @default(false)
+  notes               String?      @db.LongText
+  errorMessage        String?      @db.LongText
+  completedAt         DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([backupId])
+  @@index([status])
 }
 
 

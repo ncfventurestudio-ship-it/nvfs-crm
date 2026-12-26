@@ -29,6 +29,7 @@ import {
   FileText,
   MessageSquare,
   Sparkles,
+  Plug,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -53,6 +54,7 @@ export function AccountsSidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    "Tally & Automation": true,
     Accountant: true,
     "Filing & Compliance": false,
     Banking: false,
@@ -94,6 +96,19 @@ export function AccountsSidebar() {
           href: "/app/accounts",
         },
         {
+          title: "Tally & Automation",
+          icon: Plug,
+          subItems: [
+            { title: "Tally Integration", href: "/app/accounts/tally" },
+            { title: "Invoice Automation", href: "/app/accounts/tally/invoices" },
+            { title: "Ledger & Master Sync", href: "/app/accounts/tally/ledgers" },
+            { title: "Voucher Management", href: "/app/accounts/tally/vouchers" },
+            { title: "Synchronization", href: "/app/accounts/tally/sync" },
+            { title: "GST & Reconciliation", href: "/app/accounts/tally/gst-reconciliation" },
+            { title: "Backup Manager", href: "/app/accounts/tally/backups" },
+          ],
+        },
+        {
           title: "Banking",
           icon: Landmark,
           subItems: [
@@ -119,14 +134,9 @@ export function AccountsSidebar() {
           title: "Accountant",
           icon: BookOpenCheck,
           subItems: [
-            { title: "Manual Journals", href: "/app/accounts/accounting/journals" },
-            { title: "Recurring Journals", href: "/app/accounts/accounting/journals?tab=recurring" },
             { title: "Chart of Accounts", href: "/app/accounts/accounting/chart-of-accounts" },
-            { title: "Opening Balances", href: "/app/accounts/accounting/opening-balances" },
-            { title: "General Ledger", href: "/app/accounts/accounting/general-ledger" },
-            { title: "Trial Balance", href: "/app/accounts/accounting/trial-balance" },
-            { title: "Fixed Assets", href: "/app/accounts/accounting/general-ledger?filter=fixed-assets" },
-            { title: "Bulk Update", href: "/app/accounts/accounting/general-ledger?mode=bulk-update" },
+            { title: "Ledger Summary", href: "/app/accounts/accounting/ledger-summary" },
+            { title: "Fixed Assets", href: "/app/accounts/accounting/ledger-summary?group=FIXED_ASSETS" },
             { title: "Budgets", href: "/app/accounts/reports/profit-loss?view=budgets" },
             { title: "Currency Adjustments", href: "/app/accounts/settings/currency" },
             { title: "Transaction Locking", href: "/app/accounts/settings/preferences?section=locking" },
@@ -184,6 +194,8 @@ export function AccountsSidebar() {
           title: "Reports",
           icon: FileBarChart,
           subItems: [
+            { title: "Yearly Progress", href: "/app/accounts/reports/yearly-progress" },
+            { title: "Monthly Sales & Graphs", href: "/app/accounts/reports/monthly-sales" },
             { title: "Profit & Loss", href: "/app/accounts/reports/profit-loss" },
             { title: "Balance Sheet", href: "/app/accounts/reports/balance-sheet" },
             { title: "Cash Flow Statement", href: "/app/accounts/reports/cash-flow" },
