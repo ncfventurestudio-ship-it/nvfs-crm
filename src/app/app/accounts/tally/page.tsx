@@ -15,6 +15,7 @@ import {
   Activity,
   Unplug,
   ShieldAlert,
+  Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
@@ -25,6 +26,7 @@ export default function TallyIntegrationPage() {
   const { companyId, companyName, querySuffix } = useAccountsCompanyScope();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -91,6 +93,42 @@ export default function TallyIntegrationPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData, companyId]);
+
+  const handleDownloadOneClickConnector = async () => {
+    setDownloading(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/accounts/tally/connector/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, companyId }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error?.message || "Failed to generate one-click connector package");
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("content-disposition") || "";
+      const nameMatch = disposition.match(/filename="([^"]+)"/i);
+      const filename = nameMatch?.[1] || "NFVS-Tally-Connector.zip";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setPlainToken(null);
+      setMessage(`Downloaded ${filename}! Unzip it and double-click Install-And-Start.bat — everything is pre-configured.`);
+      await fetchData();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleSave = async (generateToken = false) => {
     setSaving(true);
@@ -218,7 +256,17 @@ export default function TallyIntegrationPage() {
           </span>
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canConfigure && (
+              <button
+                onClick={handleDownloadOneClickConnector}
+                disabled={downloading}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow-xs disabled:opacity-50"
+              >
+                {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                <span>Download One-Click Connector</span>
+              </button>
+            )}
             <button
               onClick={handleTestConnection}
               disabled={!canConfigure || testing}
@@ -460,12 +508,22 @@ export default function TallyIntegrationPage() {
               </div>
             )}
 
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 text-[11px] text-slate-400">
-              <div className="font-semibold text-slate-200">Windows Connector Agent</div>
-              <div>Path: <code className="text-blue-400">scripts/tally-connector/</code></div>
-              <div>1. Copy <code>config.example.json</code> → <code>config.json</code></div>
-              <div>2. Paste your company connector token</div>
-              <div>3. Run <code>start-connector.bat</code> on the TallyPrime PC</div>
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-900 border border-emerald-500/30 p-3 space-y-2 text-[11px] text-slate-400">
+              <div className="font-semibold text-emerald-400">One-Click Auto Setup</div>
+              <div>No Notepad or PowerShell needed. Your token, CRM URL, Port 9000, and backup folder are pre-filled automatically.</div>
+              <div>1. Click <strong>Download One-Click Connector</strong></div>
+              <div>2. Unzip the folder on your Tally PC</div>
+              <div>3. Double-click <code>Install-And-Start.bat</code></div>
+              {canConfigure && (
+                <button
+                  onClick={handleDownloadOneClickConnector}
+                  disabled={downloading}
+                  className="w-full mt-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  <span>Download Ready-to-Run ZIP</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

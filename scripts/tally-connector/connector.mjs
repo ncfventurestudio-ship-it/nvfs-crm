@@ -114,7 +114,16 @@ async function fetchTallyLedgers(tallyUrl, companyName) {
 
 async function scanAndUploadBackups(config, state, companyName) {
   const backupDir = config.backupFolderPath;
-  if (!backupDir || !fs.existsSync(backupDir)) return;
+  if (!backupDir) return;
+  if (!fs.existsSync(backupDir)) {
+    try {
+      fs.mkdirSync(backupDir, { recursive: true });
+      console.log(`[Backup] Created backup folder automatically: ${backupDir}`);
+    } catch (err) {
+      console.error(`[Backup] Could not create backup folder '${backupDir}': ${err.message}`);
+      return;
+    }
+  }
 
   const allowedExt = new Set([".tbk", ".900", ".zip", ".xml", ".bak", ".tar", ".gz"]);
   const uploadedHashes = new Set(state.uploadedBackups || []);
@@ -235,6 +244,11 @@ async function runCycle(config, state) {
     }),
   });
   console.log(`[Connector] Heartbeat status=${status}, companies=${companies.length}, ledgers=${ledgers.length}, acks=${acks.length}, http=${pushRes.status}`);
+  if (status === "ERROR") {
+    console.log(`[Tip] TallyPrime is not responding at ${tallyUrl}. Open TallyPrime -> F1 -> Settings -> Connectivity -> Client/Server Configuration -> Both / Port 9000.`);
+  } else if (companies.length === 0) {
+    console.log("[Tip] TallyPrime responded, but no company is open yet. Open or create a company inside TallyPrime (Alt + K).");
+  }
 
   // 5. Auto-detect & upload Tally backup files
   if (config.backupAutoDetect !== false) {
