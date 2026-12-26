@@ -350,6 +350,60 @@ export const TallyService = {
       throw new Error("TallyPrime connection is not configured yet for this company.");
     }
 
+    const isLoopbackHost = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::|\/|$)/i.test(conn.host.trim());
+    const heartbeatFresh =
+      conn.lastHeartbeatAt && Date.now() - new Date(conn.lastHeartbeatAt).getTime() <= HEARTBEAT_ONLINE_WINDOW_MS;
+
+    // On cloud hosting, 127.0.0.1 points to the cloud server — not the user's TallyPrime Windows PC.
+    // Check the Windows Connector heartbeat directly instead of failing with a misleading 5s timeout.
+    if (process.env.NODE_ENV === "production" && isLoopbackHost) {
+      if (heartbeatFresh) {
+        const mappings = await db.tallyCompanyMapping.findMany({ where: { organizationId: orgId } });
+        const updated = await db.tallyConnection.update({
+          where: { id: conn.id },
+          data: { status: "CONNECTED", lastError: null },
+        });
+        return {
+          reachable: true,
+          mode: "WINDOWS_CONNECTOR",
+          latencyMs: conn.lastLatencyMs ?? null,
+          detectedCompanies: mappings.map((m) => ({
+            name: m.tallyCompanyName,
+            guid: m.tallyCompanyGuid || undefined,
+            companyNumber: m.tallyCompanyNumber || undefined,
+            gstin: m.gstin || undefined,
+            state: m.state || undefined,
+          })),
+          connection: sanitizeConnectionForClient(updated),
+          note: "Connected via active Windows Connector heartbeat.",
+        };
+      }
+
+      const lastSeen = conn.lastHeartbeatAt
+        ? new Date(conn.lastHeartbeatAt).toLocaleString("en-IN")
+        : "Never";
+      const hint = `Waiting for Windows Connector heartbeat (last seen: ${lastSeen}). On your TallyPrime PC, unzip the latest One-Click Connector and double-click Install-And-Start.bat — re-downloading rotates the token, so always run the newest ZIP.`;
+      const updated = await db.tallyConnection.update({
+        where: { id: conn.id },
+        data: { status: "DISCONNECTED", lastError: hint },
+      });
+      await AuditService.logMutation({
+        actorId: user.id,
+        organizationId: orgId,
+        action: "TALLY_CONNECTION_TESTED",
+        entity: "TallyConnection",
+        entityId: conn.id,
+      });
+      return {
+        reachable: false,
+        mode: "WINDOWS_CONNECTOR_OFFLINE",
+        latencyMs: null,
+        detectedCompanies: [],
+        error: hint,
+        connection: sanitizeConnectionForClient(updated),
+      };
+    }
+
     await db.tallyConnection.update({
       where: { id: conn.id },
       data: { status: "TESTING" },

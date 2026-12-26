@@ -95,6 +95,14 @@ export default function TallyIntegrationPage() {
   }, [fetchData, companyId]);
 
   const handleDownloadOneClickConnector = async () => {
+    if (
+      connection?.hasToken &&
+      !confirm(
+        "Downloading a new One-Click Connector rotates your company token. Any previously running connector will stop authenticating until you run Install-And-Start.bat from this new ZIP. Continue?"
+      )
+    ) {
+      return;
+    }
     setDownloading(true);
     setError(null);
     setMessage(null);
