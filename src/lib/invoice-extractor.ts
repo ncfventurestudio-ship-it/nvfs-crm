@@ -94,10 +94,10 @@ export function extractInvoiceFieldsFromText(
   const placeOfSupply = posMatch?.[1]?.trim();
 
   const subtotalMatch = text.match(/(?:Taxable\s*(?:Value|Amount)|Sub\s*Total|Subtotal)\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
-  const cgstMatch = text.match(/CGST(?:\s*@?\s*\d+%?)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
-  const sgstMatch = text.match(/SGST(?:\s*@?\s*\d+%?)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
-  const igstMatch = text.match(/IGST(?:\s*@?\s*\d+%?)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
-  const cessMatch = text.match(/CESS(?:\s*@?\s*\d+%?)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
+  const cgstMatch = text.match(/\bCGST(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*(?::|\bINR\b|\bRs\.?|₹|\s)\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
+  const sgstMatch = text.match(/\bSGST(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*(?::|\bINR\b|\bRs\.?|₹|\s)\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
+  const igstMatch = text.match(/\bIGST(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*(?::|\bINR\b|\bRs\.?|₹|\s)\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
+  const cessMatch = text.match(/\bCESS(?:\s*@?\s*\d+(?:\.\d+)?%?)?\s*(?::|\bINR\b|\bRs\.?|₹|\s)\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i);
   const totalMatch = text.match(
     /(?:Grand\s*Total|Invoice\s*Total|Net\s*Payable|Total\s*Amount|Total)\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+\.?\d*)/i
   );
