@@ -125,13 +125,14 @@ async function scanAndUploadBackups(config, state, companyName) {
     }
   }
 
-  const allowedExt = new Set([".tbk", ".900", ".zip", ".xml", ".bak", ".tar", ".gz"]);
+  const allowedExt = new Set([".tbk", ".tsf", ".500", ".900", ".1800", ".zip", ".xml", ".bak", ".tar", ".gz", ".json", ".cfg", ".sav"]);
+  const numericTallyExt = /^\.(?:00[1-9]|0[1-9]\d|[1-9]\d{2,3})$/;
   const uploadedHashes = new Set(state.uploadedBackups || []);
   const files = fs.readdirSync(backupDir);
 
   for (const fname of files) {
     const ext = path.extname(fname).toLowerCase();
-    if (!allowedExt.has(ext)) continue;
+    if (!allowedExt.has(ext) && !numericTallyExt.test(ext)) continue;
     const fullPath = path.join(backupDir, fname);
     const stat = fs.statSync(fullPath);
     if (!stat.isFile() || stat.size === 0) continue;

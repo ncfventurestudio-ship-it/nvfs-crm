@@ -22,7 +22,30 @@ const INVOICE_ALLOWED_EXT_MIME: Record<string, string[]> = {
   ".csv": ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"],
 };
 
-const BACKUP_ALLOWED_EXT = new Set([".tbk", ".zip", ".xml", ".900", ".bak", ".tar", ".gz", ".json"]);
+const BACKUP_ALLOWED_EXT = new Set([
+  ".tbk",
+  ".tsf",
+  ".zip",
+  ".xml",
+  ".500",
+  ".900",
+  ".1800",
+  ".bak",
+  ".tar",
+  ".gz",
+  ".json",
+  ".cfg",
+  ".sav",
+]);
+
+// Matches TallyPrime / Tally.ERP 9 multi-volume backup extensions (.001-.999)
+// and numeric company data format versions (.500, .900, .1800, .2000, etc.)
+const TALLY_NUMERIC_BACKUP_EXT = /^\.(?:00[1-9]|0[1-9]\d|[1-9]\d{2,3})$/;
+
+export function isAllowedBackupExtension(ext: string): boolean {
+  const normalized = (ext || "").toLowerCase();
+  return BACKUP_ALLOWED_EXT.has(normalized) || TALLY_NUMERIC_BACKUP_EXT.test(normalized);
+}
 
 export function computeSha256Hex(buffer: Buffer): string {
   return crypto.createHash("sha256").update(buffer).digest("hex");
@@ -86,10 +109,10 @@ export function validateBackupFile(
   buffer: Buffer
 ): { ok: true; ext: string } | { ok: false; error: string } {
   const ext = path.extname(originalName || "").toLowerCase();
-  if (!ext || !BACKUP_ALLOWED_EXT.has(ext)) {
+  if (!ext || !isAllowedBackupExtension(ext)) {
     return {
       ok: false,
-      error: `Unsupported backup file extension "${ext || "none"}". Allowed: .tbk, .900, .zip, .xml, .bak, .tar, .gz, .json.`,
+      error: `Unsupported backup file extension "${ext || "none"}". Allowed: Tally data/backup files (.tbk, .1800, .900, .500, .tsf, .001-.999) and archives (.zip, .xml, .bak, .tar, .gz, .json).`,
     };
   }
   if (!buffer || buffer.length === 0) {

@@ -19,7 +19,26 @@ import { PageHeader } from "@/components/layout/page-header";
 import { TallySubnav } from "@/modules/accounts/components/tally/tally-subnav";
 import { formatBytes, useAccountsCompanyScope } from "@/modules/accounts/components/tally/use-accounts-company-scope";
 
-const ALLOWED_BACKUP_EXTS = new Set([".tbk", ".900", ".zip", ".xml", ".bak", ".tar", ".gz", ".json"]);
+const ALLOWED_BACKUP_EXTS = new Set([
+  ".tbk",
+  ".tsf",
+  ".zip",
+  ".xml",
+  ".500",
+  ".900",
+  ".1800",
+  ".bak",
+  ".tar",
+  ".gz",
+  ".json",
+  ".cfg",
+  ".sav",
+]);
+
+const TALLY_NUMERIC_BACKUP_EXT = /^\.(?:00[1-9]|0[1-9]\d|[1-9]\d{2,3})$/;
+
+const isAllowedTallyBackupExt = (ext: string) =>
+  ALLOWED_BACKUP_EXTS.has(ext) || TALLY_NUMERIC_BACKUP_EXT.test(ext);
 
 interface BulkUploadProgress {
   total: number;
@@ -99,7 +118,7 @@ export default function TallyBackupManagerPage() {
     for (const file of allFiles) {
       const dotIdx = file.name.lastIndexOf(".");
       const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : "";
-      if (file.size > 0 && ALLOWED_BACKUP_EXTS.has(ext)) {
+      if (file.size > 0 && isAllowedTallyBackupExt(ext)) {
         eligible.push(file);
       } else {
         skipped++;
@@ -108,7 +127,7 @@ export default function TallyBackupManagerPage() {
 
     if (eligible.length === 0) {
       setError(
-        `No supported backup files found in selection (checked ${allFiles.length} file${allFiles.length === 1 ? "" : "s"}). Supported: .tbk, .900, .zip, .xml, .bak, .tar, .gz, .json.`
+        `No supported backup files found in selection (checked ${allFiles.length} file${allFiles.length === 1 ? "" : "s"}). Supported: Tally data/backup files (.tbk, .1800, .900, .500, .tsf, .001-.999) and archives (.zip, .xml, .bak, .tar, .gz, .json).`
       );
       resetInput();
       return;
@@ -310,7 +329,7 @@ export default function TallyBackupManagerPage() {
                 <input
                   type="file"
                   multiple
-                  accept=".tbk,.900,.zip,.xml,.bak,.tar,.gz,.json"
+                  accept=".tbk,.tsf,.001,.002,.003,.500,.900,.1800,.zip,.xml,.bak,.tar,.gz,.json,.cfg,.sav"
                   className="hidden"
                   onChange={handleUploadBackup}
                   disabled={uploading}
