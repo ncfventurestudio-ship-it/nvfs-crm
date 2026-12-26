@@ -12,17 +12,30 @@ import {
   RotateCcw,
   CheckCircle2,
   AlertTriangle,
+  FolderUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 import { TallySubnav } from "@/modules/accounts/components/tally/tally-subnav";
 import { formatBytes, useAccountsCompanyScope } from "@/modules/accounts/components/tally/use-accounts-company-scope";
 
+const ALLOWED_BACKUP_EXTS = new Set([".tbk", ".900", ".zip", ".xml", ".bak", ".tar", ".gz", ".json"]);
+
+interface BulkUploadProgress {
+  total: number;
+  done: number;
+  currentFile: string;
+  succeeded: number;
+  skipped: number;
+  failed: Array<{ name: string; error: string }>;
+}
+
 export default function TallyBackupManagerPage() {
   const { companyId, companyName, querySuffix } = useAccountsCompanyScope();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<BulkUploadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [policy, setPolicy] = useState({
@@ -76,27 +89,122 @@ export default function TallyBackupManagerPage() {
     load();
   };
 
-  const handleUploadBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadFileList = async (rawFiles: FileList | null, resetInput: () => void) => {
+    if (!rawFiles || rawFiles.length === 0) return;
+
+    const allFiles = Array.from(rawFiles);
+    const eligible: File[] = [];
+    let skipped = 0;
+
+    for (const file of allFiles) {
+      const dotIdx = file.name.lastIndexOf(".");
+      const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : "";
+      if (file.size > 0 && ALLOWED_BACKUP_EXTS.has(ext)) {
+        eligible.push(file);
+      } else {
+        skipped++;
+      }
+    }
+
+    if (eligible.length === 0) {
+      setError(
+        `No supported backup files found in selection (checked ${allFiles.length} file${allFiles.length === 1 ? "" : "s"}). Supported: .tbk, .900, .zip, .xml, .bak, .tar, .gz, .json.`
+      );
+      resetInput();
+      return;
+    }
+
     setUploading(true);
     setError(null);
     setMessage(null);
+    setBulkProgress({
+      total: eligible.length,
+      done: 0,
+      currentFile: eligible[0].name,
+      succeeded: 0,
+      skipped,
+      failed: [],
+    });
+
+    let succeeded = 0;
+    const failed: Array<{ name: string; error: string }> = [];
+    let lastVersion: number | null = null;
+    let lastHash = "";
+
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (companyId) fd.append("companyId", companyId);
-      const res = await fetch("/api/accounts/tally/backups", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || "Backup upload failed");
-      setMessage(`Backup v${json.data.versionNumber} stored and SHA-256 verified (${json.data.sha256Hash.slice(0, 16)}...).`);
-      load();
-    } catch (err: any) {
-      setError(err.message);
+      for (let i = 0; i < eligible.length; i++) {
+        const file = eligible[i];
+        setBulkProgress({
+          total: eligible.length,
+          done: i,
+          currentFile: file.name,
+          succeeded,
+          skipped,
+          failed: [...failed],
+        });
+
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          if (companyId) fd.append("companyId", companyId);
+          const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+          if (relPath) fd.append("originalPath", relPath);
+
+          const res = await fetch("/api/accounts/tally/backups", { method: "POST", body: fd });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error?.message || "Upload failed");
+          }
+          succeeded++;
+          lastVersion = json.data.versionNumber;
+          lastHash = json.data.sha256Hash || "";
+        } catch (err: any) {
+          failed.push({ name: file.name, error: err.message || "Upload failed" });
+        }
+      }
+
+      setBulkProgress({
+        total: eligible.length,
+        done: eligible.length,
+        currentFile: "",
+        succeeded,
+        skipped,
+        failed,
+      });
+
+      if (eligible.length === 1 && succeeded === 1 && lastVersion !== null) {
+        setMessage(
+          `Backup v${lastVersion} stored and SHA-256 verified (${lastHash.slice(0, 16)}...).`
+        );
+      } else if (succeeded > 0) {
+        const parts = [`${succeeded} backup${succeeded === 1 ? "" : "s"} uploaded & SHA-256 verified`];
+        if (skipped > 0) parts.push(`${skipped} non-backup file${skipped === 1 ? "" : "s"} skipped`);
+        if (failed.length > 0) parts.push(`${failed.length} failed`);
+        setMessage(parts.join(" · ") + ".");
+      }
+
+      if (failed.length > 0) {
+        const preview = failed
+          .slice(0, 3)
+          .map((f) => `${f.name}: ${f.error}`)
+          .join("; ");
+        setError(
+          `Failed to upload ${failed.length} file${failed.length === 1 ? "" : "s"} (${preview}${failed.length > 3 ? "; ..." : ""}).`
+        );
+      }
+
+      await load();
     } finally {
       setUploading(false);
-      e.target.value = "";
+      resetInput();
     }
+  };
+
+  const handleUploadBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    void uploadFileList(input.files, () => {
+      input.value = "";
+    });
   };
 
   const handleVerify = async (id: string) => {
@@ -171,22 +279,85 @@ export default function TallyBackupManagerPage() {
         description="Automated Tally backup detection, SHA-256 checksum verification, protected version history, retention policies, and authorized restore workflow."
         actions={
           p.backupManage ? (
-            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              <span>{uploading ? "Verifying SHA-256..." : "Upload Backup"}</span>
-              <input
-                type="file"
-                accept=".tbk,.900,.zip,.xml,.bak,.tar,.gz,.json"
-                className="hidden"
-                onChange={handleUploadBackup}
-                disabled={uploading}
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                className={cn(
+                  "cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-blue-500/40 bg-blue-600/15 hover:bg-blue-600/25 text-blue-400 text-xs font-semibold transition-colors",
+                  uploading && "opacity-60 pointer-events-none"
+                )}
+                title="Select a backup folder to bulk-upload all valid Tally backup files inside it"
+              >
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderUp className="h-3.5 w-3.5" />}
+                <span>Upload Folder (Bulk)</span>
+                <input
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleUploadBackup}
+                  disabled={uploading}
+                  {...({ webkitdirectory: "", directory: "" } as any)}
+                />
+              </label>
+
+              <label
+                className={cn(
+                  "cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors",
+                  uploading && "opacity-60 pointer-events-none"
+                )}
+              >
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                <span>{uploading ? "Verifying SHA-256..." : "Upload Backup(s)"}</span>
+                <input
+                  type="file"
+                  multiple
+                  accept=".tbk,.900,.zip,.xml,.bak,.tar,.gz,.json"
+                  className="hidden"
+                  onChange={handleUploadBackup}
+                  disabled={uploading}
+                />
+              </label>
+            </div>
           ) : undefined
         }
       />
 
       <TallySubnav companyName={companyName} />
+
+      {bulkProgress && uploading && (
+        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-blue-300 flex items-center gap-1.5 truncate">
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              Uploading {Math.min(bulkProgress.done + 1, bulkProgress.total)} of {bulkProgress.total}:{" "}
+              <span className="font-mono text-white truncate">{bulkProgress.currentFile}</span>
+            </span>
+            <span className="font-mono text-blue-300 shrink-0">
+              {Math.round((bulkProgress.done / Math.max(bulkProgress.total, 1)) * 100)}%
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-200"
+              style={{
+                width: `${Math.round((bulkProgress.done / Math.max(bulkProgress.total, 1)) * 100)}%`,
+              }}
+            />
+          </div>
+          <div className="text-[11px] text-slate-400">
+            Verified: <span className="text-emerald-400 font-mono">{bulkProgress.succeeded}</span>
+            {bulkProgress.skipped > 0 && (
+              <>
+                {" · "}Skipped non-backup: <span className="font-mono">{bulkProgress.skipped}</span>
+              </>
+            )}
+            {bulkProgress.failed.length > 0 && (
+              <>
+                {" · "}Failed: <span className="text-rose-400 font-mono">{bulkProgress.failed.length}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">{error}</div>}
       {message && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-400">{message}</div>}
