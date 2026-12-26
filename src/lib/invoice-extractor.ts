@@ -38,7 +38,10 @@ const GSTIN_REGEX = /\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})
 function parseNumber(val?: string | number | null): number {
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
   if (!val) return 0;
-  const cleaned = String(val).replace(/[₹,Rs.\s]/gi, "").replace(/[^0-9.-]/g, "");
+  const cleaned = String(val)
+    .replace(/\b(?:INR|Rs\.?)\s*/gi, "")
+    .replace(/[₹,\s]/g, "")
+    .replace(/[^0-9.-]/g, "");
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : 0;
 }
@@ -83,7 +86,9 @@ export function extractInvoiceFieldsFromText(
   const partyMatch = text.match(
     /(?:Supplier|Vendor|Seller|From|Customer|Buyer|Bill\s*To|M\/s\.?)\s*[:\-]\s*([^\r\n,;|]{3,80})/i
   );
-  const partyName = partyMatch?.[1]?.trim();
+  const partyName = partyMatch?.[1]
+    ?.split(/\s+(?:GSTIN|Place\s+of\s+Supply|Bill\s+To|Invoice\s+Date|Invoice\s+No|Address|State)\b/i)[0]
+    ?.trim();
 
   const posMatch = text.match(/(?:Place\s*of\s*Supply|State)\s*[:\-]\s*([A-Za-z\s]{3,40})/i);
   const placeOfSupply = posMatch?.[1]?.trim();
