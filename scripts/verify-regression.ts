@@ -2,7 +2,11 @@ import fs from "fs";
 import path from "path";
 import { execSync } from "child_process";
 import { NextRequest } from "next/server";
-import nextConfig from "../next.config";
+import type { NextConfig } from "next";
+import * as nextConfigModule from "../next.config";
+const nextConfig: NextConfig =
+  (nextConfigModule as { default?: NextConfig }).default ??
+  (nextConfigModule as NextConfig);
 import { db } from "../src/lib/db";
 import { setMockCurrentUser } from "../src/lib/auth";
 import { SettingsService } from "../src/services/settings.service";
@@ -79,7 +83,9 @@ async function runRegressionTests() {
 
   // ── TEST 3: next.config.ts includes hardened HTTP security headers ──────────
   const headerRules = typeof nextConfig.headers === "function" ? await nextConfig.headers() : [];
-  const headersMap = new Map((headerRules[0]?.headers || []).map((h) => [h.key, h.value]));
+  const headersMap = new Map<string, string>(
+    (headerRules[0]?.headers || []).map((h: { key: string; value: string }) => [h.key, h.value])
+  );
   assert(
     headersMap.get("X-Frame-Options") === "DENY" &&
       headersMap.get("X-Content-Type-Options") === "nosniff" &&
